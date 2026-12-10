@@ -103,7 +103,7 @@ const mname=d=>TH_M[d.getMonth()]+' '+String(d.getFullYear()+543).slice(2);
 const parseD=s=>{const[a,b,c]=s.split('-').map(Number);return new Date(a,b-1,c||1)};
 
 // ---- secure sync via GitHub (encrypted) ----
-const GH={owner:'warisarakwang-hash',repo:'china-trip',branch:'data',api:'https://api.github.com',dir:'money/'};
+const GH={owner:'warisarakwang-hash',repo:'China-trip',branch:'data',api:'https://api.github.com',dir:'money/'};
 const EMPTY={cfg:{salary:30000,salaryDay:27,wd:2000,fri:2500,food:300,misc:8000},bills:[],debts:[],goals:[],income:{},pays:[]};
 let S=JSON.parse(JSON.stringify(EMPTY)),key=null,token=null,sha=null,pending=[],busy=false,timer=null,canWrite=false;
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
