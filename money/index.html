@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="apple-touch-icon" href="icon.png">
+<title>เงินเรา กวาง & เป้</title>
+<meta name="claude:search" content="แอปการเงินของคู่รัก ใช้บันทึกรายได้รายวัน ตามหนี้ เตือนวันจ่ายบิล และเก็บเงินไปเที่ยว หน้าตาเหมือนสมุดบัญชีธนาคาร มีตัวเลขใหญ่บอกว่าเดือนนี้คืนหนี้ได้เท่าไหร่ และปรับแผนเองเมื่อรายได้ไม่ถึงเป้า เป็นทั้งแอปปลดหนี้ งบประมาณครัวเรือน และตัวช่วยออมเงิน">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: เพื่อนที่คิดเลขเก่ง พูดตรง ใจดี ไม่ดุ
+   IDEA: สมุดบัญชีเงินฝาก ปกเขียวเข้ม หน้ากระดาษมีเส้นบรรทัด ตัวเลขชิดขวา
+   PICTURE: ตัวเลขใหญ่ "เดือนนี้คืนหนี้ได้" + แถบหนี้ที่ลดลง + แถบเงินเที่ยว
+   COLOUR+TYPE: ปกเขียวหมึก #0d3b36 / กระดาษ #fbfaf6 / ทองแสตมป์ #e2b04a / ปะการัง #e0533d เตือน · IBM Plex Sans Thai
+   LAYOUT: ปกเต็มกว้างด้านบน แท็บแบบคั่นหน้า เนื้อหาเป็นหน้ากระดาษคอลัมน์เดียว */
+:root{color-scheme:light dark;--bg:light-dark(#fbfaf6,#101716);--ink:light-dark(#18211f,#e9efe9);--mute:light-dark(#5d6b67,#9fb0aa);--line:light-dark(#e4e0d5,#26322f);--card:light-dark(#fff,#16201e);--cover:#0d3b36;--gold:#e2b04a;--warn:light-dark(#c8432f,#ff7a63);--ok:light-dark(#21795f,#5fd0a6)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans Thai",system-ui,sans-serif;overflow-x:clip}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+button,input,select{font:inherit;font-size:16px}
+button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 14px;cursor:pointer}
+button.pri{background:var(--cover);color:#fff;border-color:var(--cover)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+input,select{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 12px;width:100%}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.cover{background:var(--cover);color:#f4f1e8;padding:22px max(5vw,16px) 0}
+.cover h1{margin:0;font-size:clamp(26px,5vw,36px);line-height:1.1}
+.cover p{margin:4px 0 0;color:#b9cdc6;font-size:14px}
+.tabs{display:flex;gap:4px;overflow-x:auto;margin-top:18px}
+.tabs a{flex:none;color:#cfe0da;text-decoration:none;padding:10px 14px;border-radius:10px 10px 0 0;font-weight:600;font-size:15px}
+.tabs a.on{background:var(--bg);color:var(--ink)}
+.page{max-width:860px;margin:0 auto;padding:clamp(20px,3vw,36px) max(4vw,16px) 60px}
+.status{font-size:13px;color:var(--mute);margin-bottom:12px}
+</style>
+<header class="cover">
+  <h1>เงินเรา · กวาง & เป้</h1>
+  <p>ปลดหนี้ เตือนวันจ่าย เก็บเงินเที่ยว ปรับแผนเองเมื่อรายได้ไม่ถึงเป้า</p>
+  <nav class="tabs" id="tabs">
+    <a href="#home">ภาพรวม</a><a href="#income">รายได้เป้</a><a href="#debts">หนี้</a><a href="#bills">บิลประจำ</a><a href="#goals">เก็บเงิน</a><a href="#settings">ตั้งค่า</a>
+  </nav>
+</header>
+<style>
+.hero{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:18px;align-items:start}
+@media(max-width:640px){.hero{grid-template-columns:minmax(0,1fr)}}
+.big{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px}
+.big .lab{color:var(--mute);font-size:14px}
+.big .val{font-size:clamp(40px,8vw,58px);font-weight:700;line-height:1.05;margin:4px 0}
+.note{border-left:4px solid var(--gold);padding:8px 12px;margin:12px 0;background:light-dark(#fff8e6,#2a2414);border-radius:0 10px 10px 0;font-size:15px}
+.note.bad{border-color:var(--warn);background:light-dark(#fdece8,#2e1a16)}
+.note.good{border-color:var(--ok);background:light-dark(#e8f5ef,#14271f)}
+h2{font-size:22px;margin:28px 0 10px;line-height:1.2}
+.row{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);align-items:center;flex-wrap:wrap}
+.row .r{margin-left:auto;text-align:right}
+.sub{color:var(--mute);font-size:13px}
+.bar{height:12px;border-radius:6px;background:var(--line);overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;background:var(--gold)}
+.bar.debt i{background:var(--ok)}
+.quick{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:10px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.chips button{min-height:38px;font-size:14px}
+.pos{color:var(--ok)}.neg{color:var(--warn)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:10px 0;padding:12px;border:1px dashed var(--line);border-radius:12px}
+.form label{font-size:13px;color:var(--mute)}
+.day{display:grid;grid-template-columns:5.5em minmax(0,1fr) 7em 5.5em;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.day input{min-height:40px}
+.tag{font-size:12px;padding:2px 8px;border-radius:20px;background:var(--line)}
+.tag.due{background:var(--warn);color:#fff}.tag.paid{background:var(--ok);color:#fff}
+</style>
+<style>
+.lock{position:fixed;inset:0;background:var(--cover);color:#f4f1e8;display:grid;place-items:center;z-index:9;padding:20px}
+.lock[hidden]{display:none}
+.lock .box{max-width:340px;width:100%;text-align:center}
+.lock h2{margin:0 0 6px;font-size:28px}
+.lock input{font-size:28px;text-align:center;letter-spacing:.4em;margin:16px 0 10px;background:#fff;color:#18211f}
+.lock button{width:100%;background:var(--gold);color:#18211f;border:0;font-weight:700}
+.lock p{color:#b9cdc6;font-size:14px;min-height:1.5em}
+.setup{border:2px solid var(--gold);border-radius:14px;padding:14px;margin:0 0 16px;background:var(--card)}
+</style>
+<div class="lock" id="lock" hidden><div class="box"><h2>เงินเรา</h2><p>ใส่รหัส 6 หลักเพื่อเปิด</p>
+<form id="pinf"><input id="pin" type="password" inputmode="numeric" maxlength="12" autocomplete="off" aria-label="รหัส"><button type="submit" id="pinb">เปิด</button></form><p id="pinmsg"></p></div></div>
+<main class="page">
+  <div class="status" id="status">กำลังโหลดข้อมูล…</div>
+  <div id="view"></div>
+</main>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const B=n=>'฿'+Math.round(n).toLocaleString('th-TH');
+const TH_M=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+const pad=n=>String(n).padStart(2,'0');
+const now=new Date();const today=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const mkey=d=>d.getFullYear()+'-'+pad(d.getMonth()+1);
+const mname=d=>TH_M[d.getMonth()]+' '+String(d.getFullYear()+543).slice(2);
+const parseD=s=>{const[a,b,c]=s.split('-').map(Number);return new Date(a,b-1,c||1)};
+
+// ---- secure sync via GitHub (encrypted) ----
+const GH={owner:'warisarakwang-hash',repo:'china-trip',branch:'data',api:'https://api.github.com',dir:'money/'};
+const EMPTY={cfg:{salary:30000,salaryDay:27,wd:2000,fri:2500,food:300,misc:8000},bills:[],debts:[],goals:[],income:{},pays:[]};
+let S=JSON.parse(JSON.stringify(EMPTY)),key=null,token=null,sha=null,pending=[],busy=false,timer=null,canWrite=false;
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const b64=buf=>{let s='';const a=new Uint8Array(buf);for(let i=0;i<a.length;i+=0x8000)s+=String.fromCharCode.apply(null,a.subarray(i,i+0x8000));return btoa(s)};
+const unb64=str=>Uint8Array.from(atob(str.replace(/\s/g,'')),c=>c.charCodeAt(0));
+const utf8b64=str=>b64(new TextEncoder().encode(str)),b64utf8=str=>new TextDecoder().decode(unb64(str));
+const LSG=k=>{try{return localStorage.getItem(k)}catch(e){return null}},LSS=(k,v)=>{try{v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}};
+async function derive(pw,salt){const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw.normalize('NFC')),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt:new TextEncoder().encode(salt),iterations:200000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+async function seal(obj,k=key){const iv=crypto.getRandomValues(new Uint8Array(12));const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},k,new TextEncoder().encode(JSON.stringify(obj)));return JSON.stringify({iv:b64(iv),ct:b64(ct)})}
+async function unseal(text,k=key){const o=JSON.parse(text);const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(o.iv)},k,unb64(o.ct));return JSON.parse(new TextDecoder().decode(pt))}
+async function gh(path,opts={},auth=true){const headers={Accept:'application/vnd.github+json',...(opts.headers||{})};if(auth&&token)headers.Authorization='Bearer '+token;return fetch(GH.api+path,{...opts,headers,cache:'no-store'})}
+const cp=f=>`/repos/${GH.owner}/${GH.repo}/contents/${f}`;
+async function readFile(f,auth=true){const r=await gh(`${cp(f)}?ref=${GH.branch}&t=${Date.now()}`,{},auth);if(r.status===404)return null;if(!r.ok)throw new Error('อ่านไม่ได้ ('+r.status+')');const j=await r.json();return{sha:j.sha,text:b64utf8(j.content)}}
+async function writeFile(f,text,s,msg){const body={message:msg,content:utf8b64(text),branch:GH.branch};if(s)body.sha=s;
+  const r=await gh(cp(f),{method:'PUT',body:JSON.stringify(body),headers:{'Content-Type':'application/json'}});
+  if(r.status===409||r.status===422)return{conflict:true};if(r.status===401||r.status===403){const e=new Error('กุญแจหมดอายุหรือไม่มีสิทธิ์');e.auth=true;throw e}
+  if(!r.ok)throw new Error('บันทึกไม่ได้ ('+r.status+')');const j=await r.json();return{sha:j.content.sha}}
+function norm(st){const o=JSON.parse(JSON.stringify(EMPTY));Object.assign(o,st||{});o.cfg={...EMPTY.cfg,...(st&&st.cfg||{})};for(const k of['bills','debts','goals','pays'])if(!Array.isArray(o[k]))o[k]=[];if(!o.income||typeof o.income!=='object')o.income={};return o}
+function setStatus(t,bad){const s=$('#status');s.textContent=t;s.style.color=bad?'var(--warn)':''}
+function mut(fn){fn(S);pending.push(fn);try{LSS('ngr_pending_hint','1')}catch(e){}route();clearTimeout(timer);timer=setTimeout(flush,1200)}
+async function flush(){
+  if(busy||!pending.length)return;if(!canWrite){setStatus('ยังบันทึกขึ้นเว็บไม่ได้ (ยังไม่ได้เปิดซิงก์) ข้อมูลจะหายถ้าปิดหน้า',true);return}
+  busy=true;setStatus('กำลังบันทึก…');
+  try{for(let i=0;i<4;i++){const f=await readFile(GH.dir+'state.json');const st=norm(f?await unseal(f.text):null);const ops=pending.slice();ops.forEach(op=>op(st));
+      const w=await writeFile(GH.dir+'state.json',await seal(st),f&&f.sha,'update');if(w.conflict)continue;
+      sha=w.sha;pending=pending.slice(ops.length);S=st;pending.forEach(op=>op(S));route();setStatus('● บันทึกแล้ว · ข้อมูลตรงกันทั้งกวางและเป้');busy=false;if(pending.length)flush();return}
+    setStatus('บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง',true)}catch(e){setStatus((e.message||e),true);if(e.auth){canWrite=false;token=null;route()}}
+  busy=false}
+async function pull(){if(busy||pending.length)return;try{const f=await readFile(GH.dir+'state.json',!!token);if(f&&f.sha!==sha){S=norm(await unseal(f.text));sha=f.sha;route()}}catch(e){}}
+async function loadToken(){try{const f=await readFile(GH.dir+'sync-key.json',false);if(!f)return false;const o=await unseal(f.text);token=o.token||null;return !!token}catch(e){return false}}
+async function enableSync(tok){
+  const say=t=>{const m=$('#syncmsg');if(m)m.textContent=t};token=tok.trim();
+  try{say('กำลังตรวจสอบกุญแจ…');const r=await gh(`/repos/${GH.owner}/${GH.repo}`);if(!r.ok)throw new Error('กุญแจใช้ไม่ได้ ('+r.status+')');
+    const k=await readFile(GH.dir+'sync-key.json');const w=await writeFile(GH.dir+'sync-key.json',await seal({token}),k&&k.sha,'sync key (encrypted)');if(w.conflict)throw new Error('ลองอีกครั้ง');
+    canWrite=true;say('เปิดซิงก์แล้ว');setStatus('● เปิดซิงก์แล้ว เป้กับกวางบันทึกได้ทั้งคู่');route();flush()}catch(e){token=null;canWrite=false;say('ไม่สำเร็จ: '+(e.message||e))}}
+async function tripToken(){ // reuse the key already set up for the China trip site, on this same device
+  const pw=LSG('cdtrip_pw');if(!pw)return null;try{const tk=await derive(pw,'cdtrip-sync-v1');const f=await readFile('sync-key.json',false);if(!f)return null;const o=await unseal(f.text,tk);return o.token||null}catch(e){return null}}
+
+// ---- maths ----
+const target=d=>d.getDay()===5?S.cfg.fri:S.cfg.wd;
+function monthCalc(ref){
+  const y=ref.getFullYear(),m=ref.getMonth(),D=new Date(y,m+1,0).getDate(),k=mkey(ref);
+  const inc=S.income[k]||{};let tgt=0,logged=0,loggedTgt=0,proj=0,leftDays=0,leftTgt=0;
+  for(let d=1;d<=D;d++){const dt=new Date(y,m,d),t=target(dt),v=inc[pad(d)];tgt+=t;
+    if(v!==undefined&&v!==''){logged+=+v;loggedTgt+=t;proj+=+v}else{proj+=t;if(dt>=today||k!==mkey(today)){leftDays++;leftTgt+=t}}}
+  const bills=S.bills.reduce((a,b)=>a+(+b.amt||0),0),extra=+((S.cfg.extra||{})[k]||0),out=bills+S.cfg.food*D+(+S.cfg.misc)+extra;
+  const needs=S.goals.map(g=>{const rem=Math.max(0,g.target-g.saved),by=parseD(g.by);const ml=(by.getFullYear()-y)*12+(by.getMonth()-m)+1;return{g,rem,need:ml>0?rem/ml:0}});
+  const need=needs.reduce((a,b)=>a+b.need,0);
+  const plan=S.cfg.salary+tgt-out-need, now_=S.cfg.salary+proj-out-need;
+  return{extra,D,k,tgt,logged,loggedTgt,gap:logged-loggedTgt,proj,leftDays,leftTgt,bills,out,need,needs,plan,debt:Math.max(0,now_),short:Math.min(0,now_)};
+}
+function payoff(){ // simulate months ahead with planned targets
+  const ds=[...S.debts].filter(d=>d.bal>0).sort((a,b)=>a.order-b.order).map(d=>({...d,left:+d.bal,done:null}));
+  let ref=new Date(today.getFullYear(),today.getMonth(),1);
+  for(let i=0;i<48&&ds.some(d=>d.left>0);i++){
+    const c=monthCalc(ref);let budget=i===0?c.debt:Math.max(0,c.plan);
+    for(const d of ds){if(d.left<=0)continue;const p=Math.min(d.left,budget);d.left-=p;budget-=p;if(d.left<=0.5){d.left=0;d.done=new Date(ref)}if(budget<=0)break}
+    ref=new Date(ref.getFullYear(),ref.getMonth()+1,1)}
+  return ds;
+}
+function dueList(){
+  const k=mkey(today),out=[];const D=new Date(today.getFullYear(),today.getMonth()+1,0).getDate();
+  for(const b of S.bills){if(!b.day||(b.paid||{})[k])continue;const dd=new Date(today.getFullYear(),today.getMonth(),Math.min(b.day,D));const diff=Math.round((dd-today)/864e5);if(diff<=7)out.push({kind:'bill',it:b,dd,diff})}
+  for(const d of S.debts){if(!d.day||d.bal<=0||(d.paid||{})[k])continue;const dd=new Date(today.getFullYear(),today.getMonth(),Math.min(d.day,D));const diff=Math.round((dd-today)/864e5);if(diff<=7)out.push({kind:'debt',it:d,dd,diff})}
+  return out.sort((a,b)=>a.diff-b.diff);
+}
+const dueTxt=x=>x.diff<0?'เลยมา '+(-x.diff)+' วัน':x.diff===0?'วันนี้':'อีก '+x.diff+' วัน';
+
+// ---- views ----
+const V={};
+V.home=()=>{
+  const c=monthCalc(today),tk=pad(today.getDate()),tv=(S.income[c.k]||{})[tk];
+  const debtTot=S.debts.reduce((a,d)=>a+(+d.bal||0),0),orig=S.debts.reduce((a,d)=>a+(+d.start||+d.bal||0),0);
+  const po=payoff(),last=po.reduce((a,d)=>d.done&&(!a||d.done>a)?d.done:a,null),open=po.some(d=>d.left>0);
+  const due=dueList();
+  const needLeft=c.leftDays?Math.max(0,(c.tgt-c.logged)/c.leftDays):0;
+  let msg='';
+  if(c.short<0)msg=`<div class="note bad">เดือนนี้เงินไม่พอเก็บเที่ยวตามแผน ขาด <b class="num">${B(-c.short)}</b> · วันที่เหลือเป้าต้องได้เฉลี่ยวันละ <b class="num">${B(needLeft)}</b> หรือเลื่อนวันเป้าหมายในแท็บเก็บเงิน</div>`;
+  else if(c.gap<0)msg=`<div class="note bad">เป้าวิ่งขาดเป้ามาแล้ว <b class="num">${B(-c.gap)}</b> เดือนนี้ · ปรับแผนให้แล้ว: คืนหนี้ลดจาก ${B(c.plan)} เหลือ <b class="num">${B(c.debt)}</b> เงินเที่ยวยังเก็บครบ</div>`;
+  else if(c.gap>0)msg=`<div class="note good">เป้าวิ่งเกินเป้า <b class="num">${B(c.gap)}</b> เอาไปคืนหนี้เพิ่มได้เลย</div>`;
+  return `<section class="hero">
+   <div class="big"><div class="lab">เดือน ${mname(today)} คืนหนี้ได้ประมาณ</div><div class="val num">${B(c.debt)}</div>
+    <div class="sub">แผนถ้าเป้าวิ่งได้ตามเป้าทุกวัน: <span class="num">${B(Math.max(0,c.plan))}</span></div>${msg}
+    <div class="bar debt"><i style="width:${orig?Math.min(100,(1-debtTot/orig)*100):0}%"></i></div>
+    <div class="row" style="border:0"><span>หนี้คงเหลือ <b class="num">${B(debtTot)}</b></span><span class="r sub">${debtTot<=0?'ปลดหนี้แล้ว 🎉':open?'ยังปิดไม่หมดใน 4 ปี ลองปรับแผน':'ปิดหมดประมาณ '+(last?mname(last):'-')}</span></div></div>
+   <div class="big"><div class="lab">รายได้เป้วันนี้ (${['อา','จ','อ','พ','พฤ','ศ','ส'][today.getDay()]}) เป้า <span class="num">${B(target(today))}</span></div>
+    <div class="quick"><input id="qv" type="number" inputmode="numeric" placeholder="วันนี้ได้เท่าไหร่" value="${tv??''}"><button class="pri" id="qs">บันทึก</button></div>
+    <div class="chips"><button data-q="${target(today)}">ได้ตามเป้า</button><button data-q="1500">1,500</button><button data-q="1800">1,800</button><button data-q="0">หยุด</button></div>
+    <div class="sub" style="margin-top:10px">เดือนนี้ได้แล้ว <span class="num">${B(c.logged)}</span> จากเป้า <span class="num">${B(c.loggedTgt)}</span> (วันที่บันทึกแล้ว)</div></div>
+  </section>
+  <h2>ใกล้ถึงวันจ่าย</h2>${due.length?due.map(x=>`<div class="row"><span>${esc(x.it.name)} <span class="tag ${x.diff<=0?'due':''}">${dueTxt(x)}</span></span><span class="r num">${B(x.kind==='bill'?x.it.amt:(x.it.min||0))}</span><button data-paid="${x.kind}:${x.it.id}">จ่ายแล้ว</button></div>`).join(''):'<p class="sub">ไม่มีอะไรต้องจ่ายใน 7 วันนี้</p>'}
+  <h2>เก็บเงิน</h2>${S.goals.map(g=>{const n=c.needs.find(x=>x.g===g);return `<div class="row"><span>${esc(g.name)}<div class="sub">ต้องเก็บเดือนนี้ <span class="num">${B(n?n.need:0)}</span> · ภายใน ${esc(g.by)}</div></span><span class="r num">${B(g.saved)} / ${B(g.target)}</span><div class="bar" style="flex-basis:100%"><i style="width:${Math.min(100,g.saved/g.target*100)}%"></i></div></div>`}).join('')||'<p class="sub">ยังไม่มีเป้าหมาย</p>'}
+  <h2>เดือนนี้เงินไปไหน</h2>
+  <div class="row"><span>เงินเดือนกวาง + รายได้เป้ (คาด)</span><span class="r num">${B(S.cfg.salary+c.proj)}</span></div>
+  <div class="row"><span>บิลประจำ</span><span class="r num">−${B(c.bills)}</span></div>
+  <div class="row"><span>ค่ากิน (${c.D} วัน) + เผื่อจุกจิก</span><span class="r num">−${B(S.cfg.food*c.D+(+S.cfg.misc))}</span></div>
+  <div class="row"><span>รายจ่ายพิเศษเดือนนี้<div class="sub">เช่น ค่าหมอ ซ่อมรถ ของขวัญ</div></span><span class="r"><input style="width:130px;text-align:right" type="number" inputmode="numeric" data-extra="${c.k}" value="${c.extra||''}" placeholder="0"></span></div>
+  <div class="row"><span>เก็บเงินตามเป้าหมาย</span><span class="r num">−${B(c.need)}</span></div>
+  <div class="row"><b>เหลือคืนหนี้</b><b class="r num">${B(c.debt)}</b></div>`;
+};
+V.income=()=>{
+  const y=today.getFullYear(),m=today.getMonth(),c=monthCalc(today),inc=S.income[c.k]||{};let h='';
+  for(let d=1;d<=c.D;d++){const dt=new Date(y,m,d),t=target(dt),v=inc[pad(d)];const df=v!==undefined&&v!==''?(+v-t):null;
+    h+=`<div class="day"><span class="num">${d} ${TH_M[m]} ${['อา','จ','อ','พ','พฤ','ศ','ส'][dt.getDay()]}</span><span class="sub num">เป้า ${B(t)}</span><input type="number" inputmode="numeric" data-day="${pad(d)}" value="${v??''}" placeholder="-"><span class="num ${df===null?'':df<0?'neg':'pos'}">${df===null?'':(df>0?'+':'')+B(df).replace('฿-','-฿')}</span></div>`}
+  return `<h2 style="margin-top:0">รายได้เป้ ${mname(today)}</h2><p class="sub">ได้แล้ว <b class="num">${B(c.logged)}</b> · ขาด/เกินเป้า <b class="num ${c.gap<0?'neg':'pos'}">${B(c.gap)}</b> · ช่องว่าง = ยังไม่บันทึก (คิดเป็นตามเป้าไว้ก่อน)</p>${h}`;
+};
+V.debts=()=>{
+  const po=payoff();const ds=[...S.debts].sort((a,b)=>a.order-b.order);
+  return `<h2 style="margin-top:0">ลำดับคืนหนี้</h2><p class="sub">เงินเหลือแต่ละเดือนจะไล่จ่ายจากบนลงล่าง กด ▲▼ เพื่อสลับลำดับ หนี้ที่มีดอกเบี้ยควรอยู่บนสุด</p>`+
+  ds.map((d,i)=>{const p=po.find(x=>x.id===d.id);return `<div class="row"><span><b>${i+1}. ${esc(d.name)}</b><div class="sub">${d.bal<=0?'ปิดแล้ว ✅':p&&p.done?'ปิดได้ประมาณ '+mname(p.done):'ยังไม่ถึงคิว'}${d.day?' · จ่ายทุกวันที่ '+d.day:''}${d.note?' · '+esc(d.note):''}</div></span><span class="r num">${B(d.bal)}</span>
+   <span style="display:flex;gap:6px;flex-wrap:wrap"><button data-up="${d.id}" aria-label="เลื่อนขึ้น">▲</button><button data-dn="${d.id}" aria-label="เลื่อนลง">▼</button><input style="width:110px" type="number" inputmode="numeric" placeholder="บาท" id="p_${esc(d.id)}"><button class="pri" data-pay="${d.id}">จ่าย</button><button data-ed="debt:${d.id}">แก้</button></span></div>`}).join('')+
+  form('debt')+history();
+};
+const history=()=>{const ps=[...S.pays].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,15);return ps.length?`<h2>ประวัติจ่ายหนี้ล่าสุด</h2>`+ps.map(p=>`<div class="row"><span>${esc(p.date)} · ${esc((S.debts.find(d=>d.id===p.debt)||{}).name||'-')}</span><span class="r num">${B(p.amt)}</span></div>`).join(''):''};
+V.bills=()=>{const k=mkey(today);return `<h2 style="margin-top:0">บิลประจำเดือน</h2><p class="sub">รวม <b class="num">${B(S.bills.reduce((a,b)=>a+(+b.amt||0),0))}</b>/เดือน · กด "จ่ายแล้ว" เมื่อจ่าย ระบบจะเลิกเตือนเดือนนี้</p>`+
+  [...S.bills].sort((a,b)=>(a.day||99)-(b.day||99)).map(b=>`<div class="row"><span>${esc(b.name)}<div class="sub">วันที่ ${b.day||'-'}</div></span><span class="r num">${B(b.amt)}</span>${(b.paid||{})[k]?'<span class="tag paid">จ่ายแล้ว</span>':`<button data-paid="bill:${b.id}">จ่ายแล้ว</button>`}<button data-ed="bill:${b.id}">แก้</button></div>`).join('')+form('bill')};
+V.goals=()=>`<h2 style="margin-top:0">เป้าหมายเก็บเงิน</h2><p class="sub">ระบบแบ่งเงินที่ต้องเก็บเท่าๆ กันทุกเดือนจนถึงวันเป้าหมาย และกันไว้ก่อนเอาไปคืนหนี้</p>`+
+  S.goals.map(g=>`<div class="row"><span><b>${esc(g.name)}</b><div class="sub">ภายใน ${esc(g.by)}${g.note?' · '+esc(g.note):''}</div></span><span class="r num">${B(g.saved)} / ${B(g.target)}</span><span style="display:flex;gap:6px"><input style="width:110px" type="number" inputmode="numeric" placeholder="บาท" id="g_${esc(g.id)}"><button class="pri" data-save="${g.id}">เก็บ</button><button data-ed="goal:${g.id}">แก้</button></span><div class="bar" style="flex-basis:100%"><i style="width:${Math.min(100,g.saved/g.target*100)}%"></i></div></div>`).join('')+form('goal');
+
+V.settings=()=>{const f=[['salary','เงินเดือนกวาง / เดือน'],['wd','เป้ารายได้เป้ วันธรรมดา'],['fri','เป้ารายได้เป้ วันศุกร์'],['food','ค่ากินต่อวัน (2 คน)'],['misc','เผื่อจุกจิก / เดือน']];
+  return (canWrite?'':`<div class="setup"><b>เปิดซิงก์ (ทำครั้งเดียว โดยกวาง)</b><p class="sub">ต้องเปิดก่อนถึงจะบันทึกได้ เปิดแล้วเป้บันทึกได้เองเลย ไม่ต้องทำอะไร</p>
+   <button class="pri" id="tripkey">ใช้กุญแจเดียวกับเว็บทริปจีน</button>
+   <p class="sub" style="margin-top:12px">หรือวาง GitHub token (fine-grained · repo china-trip · Contents: Read and write)</p><div class="quick"><input id="tok" type="password" autocomplete="off" placeholder="github_pat_…"><button id="tokb">เปิดซิงก์</button></div><p class="sub" id="syncmsg"></p></div>`)+
+  `<h2 style="margin-top:0">ตั้งค่า</h2><div class="grid2">${f.map(([k,l])=>`<label>${l}<input type="number" inputmode="numeric" data-cfg="${k}" value="${S.cfg[k]}"></label>`).join('')}</div>
+  <p class="sub" style="margin-top:20px">ข้อมูลเข้ารหัสก่อนเก็บบน GitHub เปิดได้เฉพาะคนที่มีลิงก์และรหัส</p><button id="logout">ล็อกเครื่องนี้ (ต้องใส่รหัสใหม่)</button>`};
+
+let editing=null;
+function form(kind){
+  const it=editing&&editing.kind===kind?(kind==='debt'?S.debts:kind==='bill'?S.bills:S.goals).find(x=>x.id===editing.id):null;
+  const F={debt:[['name','ชื่อหนี้','text'],['bal','ยอดค้าง','number'],['day','วันที่ต้องจ่าย (1–31 ถ้ามี)','number'],['min','จ่ายขั้นต่ำ/งวด','number'],['note','หมายเหตุ','text']],
+    bill:[['name','ชื่อบิล','text'],['amt','ยอด/เดือน','number'],['day','วันที่ต้องจ่าย','number']],
+    goal:[['name','ชื่อเป้าหมาย','text'],['target','เป้าหมาย (บาท)','number'],['saved','เก็บแล้ว','number'],['by','ภายในวันที่','date'],['note','หมายเหตุ','text']]}[kind];
+  return `<h2>${it?'แก้':'เพิ่ม'}${{debt:'หนี้',bill:'บิล',goal:'เป้าหมาย'}[kind]}</h2><form class="form" data-form="${kind}">${F.map(([k,l,t])=>`<label>${l}<input name="${k}" type="${t}" ${t==='number'?'inputmode="numeric"':''} value="${esc(it?it[k]??'':'')}"></label>`).join('')}
+   <button class="pri" type="submit">${it?'บันทึก':'เพิ่ม'}</button>${it?`<button type="button" data-cancel>ยกเลิก</button><button type="button" data-delete="${kind}:${it.id}">ลบ</button>`:''}</form>`;
+}
+
+function route(){const h=(location.hash||'#home').slice(1);const r=V[h]?h:'home';
+  document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+r));
+  const y=scrollY;$('#view').innerHTML=V[r]();scrollTo(0,y)}
+const col={debt:'debts',bill:'bills',goal:'goals'};
+
+// ---- events ----
+const arrOf=(st,kind)=>kind==='debt'?st.debts:kind==='bill'?st.bills:st.goals;
+const find=(st,kind,id)=>arrOf(st,kind).find(x=>x.id===id);
+function setIncome(day,val){const k=mkey(today);mut(st=>{const m=st.income[k]||(st.income[k]={});if(val===''||val===null)delete m[day];else m[day]=+val})}
+document.addEventListener('click',async e=>{
+  const t=e.target.closest('button');if(!t)return;const d=t.dataset;
+  if(t.id==='tripkey'){const m=$('#syncmsg');m.textContent='กำลังหากุญแจจากเว็บทริปจีน…';const tk=await tripToken();if(tk)return enableSync(tk);m.textContent='ไม่เจอกุญแจในเครื่องนี้ ให้วางกุญแจเองด้านล่าง';return}
+  if(t.id==='tokb'){const v=$('#tok').value;if(v)return enableSync(v);return}
+  if(t.id==='logout'){LSS('ngr_pin',null);location.reload();return}
+  if(d.q!==undefined){$('#qv').value=d.q;return setIncome(pad(today.getDate()),d.q)}
+  if(t.id==='qs')return setIncome(pad(today.getDate()),$('#qv').value);
+  if(d.paid){const[kind,id]=d.paid.split(':'),mk=mkey(today),pid=uid();
+    return mut(st=>{const it=find(st,kind,id);if(!it)return;it.paid={...(it.paid||{}),[mk]:true};
+      if(kind==='debt'&&it.min&&!st.pays.some(p=>p.id===pid)){it.bal=Math.max(0,it.bal-it.min);st.pays.push({id:pid,debt:id,amt:+it.min,date:ymd(today)})}})}
+  if(d.pay){const v=+$('#p_'+d.pay).value;if(!v)return;const id=d.pay,pid=uid();
+    return mut(st=>{if(st.pays.some(p=>p.id===pid))return;const it=find(st,'debt',id);if(!it)return;it.bal=Math.max(0,+it.bal-v);st.pays.push({id:pid,debt:id,amt:v,date:ymd(today)})})}
+  if(d.save){const v=+$('#g_'+d.save).value;if(!v)return;const id=d.save;return mut(st=>{const g=find(st,'goal',id);if(g)g.saved=+g.saved+v})}
+  if(d.up||d.dn){const ds=[...S.debts].sort((a,b)=>a.order-b.order);const i=ds.findIndex(x=>x.id===(d.up||d.dn)),j=d.up?i-1:i+1;if(j<0||j>=ds.length)return;
+    const ia=ds[i].id,ib=ds[j].id;return mut(st=>{const a=find(st,'debt',ia),b=find(st,'debt',ib);if(a&&b)[a.order,b.order]=[b.order,a.order]})}
+  if(d.ed){const[kind,id]=d.ed.split(':');editing={kind,id};route();document.querySelector('[data-form]').scrollIntoView({behavior:'smooth'});return}
+  if(d.cancel!==undefined){editing=null;return route()}
+  if(d.delete){const[kind,id]=d.delete.split(':');if(t.dataset.sure!=='1'){t.dataset.sure='1';t.textContent='กดอีกครั้งเพื่อลบ';return}
+    editing=null;return mut(st=>{const a=arrOf(st,kind),i=a.findIndex(x=>x.id===id);if(i>=0)a.splice(i,1)})}
+});
+document.addEventListener('submit',async e=>{const f=e.target;if(f.id==='pinf')return;e.preventDefault();const kind=f.dataset.form;if(!kind)return;
+  const v=Object.fromEntries(new FormData(f));for(const k of['bal','day','min','amt','target','saved'])if(k in v)v[k]=v[k]===''?(k==='day'?null:0):+v[k];
+  if(!v.name)return;const ed=editing&&editing.kind===kind?editing.id:null,nid=uid();
+  const nextOrder=Math.max(0,...S.debts.map(x=>x.order||0))+1;editing=null;
+  mut(st=>{const a=arrOf(st,kind);const it=ed&&a.find(x=>x.id===ed);if(it){Object.assign(it,v);return}if(a.some(x=>x.id===nid))return;
+    const n={id:nid,...v};if(kind==='debt'){n.order=nextOrder;n.start=n.bal;n.paid={}}if(kind==='bill')n.paid={};if(kind==='goal'&&!n.by)n.by=ymd(today);a.push(n)})});
+document.addEventListener('change',e=>{const t=e.target;
+  if(t.dataset.day)return setIncome(t.dataset.day,t.value);
+  if(t.dataset.extra){const k=t.dataset.extra,v=+t.value||0;return mut(st=>{st.cfg.extra={...(st.cfg.extra||{}),[k]:v}})}
+  if(t.dataset.cfg){const k=t.dataset.cfg,v=+t.value||0;return mut(st=>{st.cfg[k]=v})}});
+addEventListener('hashchange',()=>{editing=null;route()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)pull()});
+setInterval(()=>{if(!document.hidden)pull()},60000);
+addEventListener('beforeunload',e=>{if(pending.length){e.preventDefault();e.returnValue=''}});
+
+// ---- unlock ----
+(function(){const m=location.hash.match(/k=([A-Za-z0-9]+)/);if(m){LSS('ngr_secret',m[1]);window.history.replaceState(null,'',location.pathname+'#home')}})();
+const secret=LSG('ngr_secret');
+async function unlock(pin,silent){
+  const msg=$('#pinmsg');if(!silent)msg.textContent='กำลังเปิด…';
+  try{const k=await derive(secret+'|'+pin,'ngenrao-v1');const f=await readFile(GH.dir+'state.json',false);if(!f)throw new Error('ไม่พบข้อมูล');
+    const st=await unseal(f.text,k);key=k;S=norm(st);sha=f.sha;LSS('ngr_pin',pin);$('#lock').hidden=true;
+    canWrite=await loadToken();setStatus(canWrite?'● ข้อมูลตรงกันทั้งกวางและเป้':'เปิดดูได้ แต่ยังบันทึกไม่ได้ ไปที่แท็บตั้งค่าเพื่อเปิดซิงก์',!canWrite);route()}
+  catch(e){LSS('ngr_pin',null);$('#lock').hidden=false;msg.textContent=(e.name==='OperationError'?'รหัสไม่ถูก ลองใหม่':(e.message||'เปิดไม่ได้'))}}
+$('#pinf').addEventListener('submit',e=>{e.preventDefault();unlock($('#pin').value.trim())});
+if(!secret){$('#lock').hidden=false;$('#pinf').hidden=true;$('#pinmsg').textContent='เปิดจากลิงก์ที่กวางส่งให้ (ลิงก์ที่มี #k=…) ครั้งแรกครั้งเดียว'}
+else{const p=LSG('ngr_pin');if(p)unlock(p,true);else $('#lock').hidden=false;route()}
+
+}
+</script>
+</body>
+</html>
