@@ -21,6 +21,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex San
 .num{font-variant-numeric:tabular-nums;white-space:nowrap}
 button,input,select{font:inherit;font-size:16px}
 button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 14px;cursor:pointer}
+.btn{display:inline-flex;align-items:center;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 14px}
 button.pri{background:var(--cover);color:#fff;border-color:var(--cover)}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 input,select{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 12px;width:100%}
@@ -79,6 +80,8 @@ h2{font-size:22px;margin:28px 0 10px;line-height:1.2}
 .lock .box{max-width:340px;width:100%;text-align:center}
 .lock h2{margin:0 0 6px;font-size:28px}
 .lock input{font-size:28px;text-align:center;letter-spacing:.4em;margin:16px 0 10px;background:#fff;color:#18211f}
+.imgv{position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;z-index:99;padding:16px}.imgv img{max-width:100%;max-height:100%;border-radius:8px}.imgv p{color:#fff}
+.thumb{width:44px;height:44px;object-fit:cover;border-radius:6px;vertical-align:middle}
 #keyv{font-size:15px;letter-spacing:0;text-align:left}
 .lock button{width:100%;background:var(--gold);color:#18211f;border:0;font-weight:700}
 .lock p{color:#b9cdc6;font-size:14px;min-height:1.5em}
@@ -271,6 +274,12 @@ V.plan=()=>{const sim=simulate();
 const CATS=[['food','กิน','🍚'],['fuel','น้ำมัน/เดินทาง','⛽'],['home','ของใช้บ้าน','🧴'],['cat','แมว','🐱'],['health','สุขภาพ','💊'],['fun','เที่ยว/บันเทิง','🎉'],['other','อื่นๆ','📦']];
 const catName=c=>(CATS.find(x=>x[0]===c)||CATS[6]);
 let spWho='กวาง',spCat='food',spMonth=null;
+let spImg=null,spAtt=null;const imgCache={};
+function shrink(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{const m=1280,r=Math.min(1,m/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*r);c.height=Math.round(im.height*r);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',.7))};im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('เปิดรูปไม่ได้'))};im.src=u})}
+async function upImg(id,data){if(!canWrite)throw new Error('ต้องเปิดซิงก์ก่อนถึงจะแนบรูปได้');setStatus('กำลังอัปโหลดรูป…');const w=await writeFile(GH.dir+'receipts/'+id+'.json',await seal({img:data}),null,'receipt (encrypted)');if(w.conflict)throw new Error('อัปโหลดไม่สำเร็จ ลองใหม่');imgCache[id]=data;setStatus('● อัปโหลดรูปแล้ว')}
+async function showImg(id){const ov=document.createElement('div');ov.className='imgv';ov.innerHTML='<p>กำลังโหลดรูป…</p>';ov.onclick=()=>ov.remove();document.body.appendChild(ov);
+  try{let d=imgCache[id];if(!d){const f=await readFile(GH.dir+'receipts/'+id+'.json');if(!f)throw new Error('ไม่พบรูป (ถ้าเพิ่งแนบ รอสักครู่แล้วลองใหม่)');d=(await unseal(f.text)).img;imgCache[id]=d}ov.innerHTML='';const im=new Image();im.src=d;im.alt='หลักฐาน';ov.appendChild(im)}catch(e){ov.innerHTML='<p>'+esc(e.message||e)+'</p>'}}
+const spBtns=(x,mk)=>x.img?`<button data-spimg="${esc(x.img)}" aria-label="ดูหลักฐาน">📎</button>`:`<button data-spatt="${mk}:${esc(x.id)}" aria-label="แนบหลักฐาน">📷</button>`;
 V.spend=()=>{const mk=spMonth||mkey(today),[yy,mm]=mk.split('-').map(Number),ref=new Date(yy,mm-1,1),list=(S.spend||{})[mk]||[];
   const isNow=mk===mkey(today),daysSoFar=Math.max(1,new Set(list.map(x=>x.d)).size);
   const tday=list.filter(x=>isNow&&+x.d===today.getDate());
@@ -284,13 +293,15 @@ V.spend=()=>{const mk=spMonth||mkey(today),[yy,mm]=mk.split('-').map(Number),ref
    <div class="chips" role="group" aria-label="ใคร">${['กวาง','เป้'].map(w=>`<button data-who="${w}" class="${spWho===w?'pri':''}">${w}</button>`).join('')}</div>
    <div class="chips" role="group" aria-label="หมวด">${CATS.map(c=>`<button data-cat="${c[0]}" class="${spCat===c[0]?'pri':''}">${c[2]} ${c[1]}</button>`).join('')}</div>
    <div class="quick" style="grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto"><input id="spa" type="number" inputmode="decimal" placeholder="บาท"><input id="spn" type="text" placeholder="โน้ต (ถ้ามี)"><button class="pri" id="spadd">เพิ่ม</button></div>
-   ${tday.map(x=>`<div class="row"><span>${catName(x.cat)[2]} ${esc(x.who)} · ${esc(catName(x.cat)[1])}${x.note?' · '+esc(x.note):''}</span><span class="r num">${B(x.amt)}</span><button data-spdel="${esc(x.id)}" aria-label="ลบ">ลบ</button></div>`).join('')}</div>`:''}
+   <div class="row" style="border:0"><label class="btn" style="cursor:pointer">📷 แนบหลักฐาน (สลิป/ใบเสร็จ)<input id="spf" type="file" accept="image/*" hidden></label>${spImg?`<img class="thumb" src="${spImg}" alt="รูปที่แนบ"><button data-spimgx="1">เอารูปออก</button>`:''}</div>
+   ${tday.map(x=>`<div class="row"><span>${catName(x.cat)[2]} ${esc(x.who)} · ${esc(catName(x.cat)[1])}${x.note?' · '+esc(x.note):''}</span><span class="r num">${B(x.amt)}</span>${spBtns(x,mk)}<button data-spdel="${esc(x.id)}" aria-label="ลบ">ลบ</button></div>`).join('')}</div>`:''}
   <div class="chips" style="margin-top:18px"><button data-spm="${mkey(prev)}">‹ ${mname(prev)}</button><b style="align-self:center;padding:0 8px">${mname(ref)}</b>${next<=today?`<button data-spm="${mkey(next)}">${mname(next)} ›</button>`:''}</div>
   <h2>สรุป ${mname(ref)} · รวม <span class="num">${B(tot)}</span></h2>
   ${list.length?Object.entries(byCat).sort((a,b)=>b[1]-a[1]).map(([c,v])=>`<div class="row"><span>${catName(c)[2]} ${esc(catName(c)[1])}</span><span class="r num">${B(v)}</span><div class="bar" style="flex-basis:100%"><i style="width:${v/max*100}%"></i></div></div>`).join(''):'<p class="sub">ยังไม่มีรายการเดือนนี้</p>'}
   ${list.length?`<h2>เทียบกับงบที่ตั้งไว้ (เฉลี่ยจาก ${daysSoFar} วันที่บันทึก)</h2>${cmp('ค่ากินกวาง',fK,foodAt(today))}${cmp('ค่ากินเป้',fP,+S.cfg.paeFood||0)}${cmp('น้ำมัน/เดินทาง',fu,+S.cfg.fuel||0)}
    <p class="sub">ถ้าเฉลี่ยจริงต่างจากงบมาก แก้งบที่แท็บตั้งค่า แผนรายวันกับแผนปลดหนี้จะปรับตาม</p>
-   <h2>รายการทั้งเดือน</h2>${list.slice().sort((a,b)=>+b.d-+a.d).map(x=>`<div class="row"><span>${+x.d} ${TH_M[mm-1]} · ${catName(x.cat)[2]} ${esc(x.who)} · ${esc(catName(x.cat)[1])}${x.note?' · '+esc(x.note):''}</span><span class="r num">${B(x.amt)}</span><button data-spdel="${esc(x.id)}" data-spmk="${mk}" aria-label="ลบ">ลบ</button></div>`).join('')}`:''}`};
+   <h2>รายการทั้งเดือน</h2>${list.slice().sort((a,b)=>+b.d-+a.d).map(x=>`<div class="row"><span>${+x.d} ${TH_M[mm-1]} · ${catName(x.cat)[2]} ${esc(x.who)} · ${esc(catName(x.cat)[1])}${x.note?' · '+esc(x.note):''}</span><span class="r num">${B(x.amt)}</span>${spBtns(x,mk)}<button data-spdel="${esc(x.id)}" data-spmk="${mk}" aria-label="ลบ">ลบ</button></div>`).join('')}`:''}
+  <input id="spf2" type="file" accept="image/*" hidden>`};
 V.income=()=>{
   const y=today.getFullYear(),m=today.getMonth(),c=monthCalc(today),inc=S.income[c.k]||{};let h='';
   for(let d=1;d<=c.D;d++){const dt=new Date(y,m,d),t=target(dt),v=inc[pad(d)];const df=v!==undefined&&v!==''?(+v-t):null;
@@ -349,8 +360,12 @@ document.addEventListener('click',async e=>{
   if(d.who){spWho=d.who;return route()}
   if(d.cat){spCat=d.cat;return route()}
   if(d.spm){spMonth=d.spm;return route()}
-  if(t.id==='spadd'){const a=+$('#spa').value;if(!a)return;const n=$('#spn').value.trim(),id=uid(),mk=mkey(today),dd=pad(today.getDate()),w=spWho,c=spCat;
-    return mut(st=>{st.spend=st.spend||{};const l=st.spend[mk]=st.spend[mk]||[];if(!l.some(x=>x.id===id))l.push({id,d:dd,who:w,cat:c,amt:a,note:n})})}
+  if(d.spimg)return showImg(d.spimg);
+  if(d.spimgx){spImg=null;return route()}
+  if(d.spatt){spAtt=d.spatt;$('#spf2').click();return}
+  if(t.id==='spadd'){const a=+$('#spa').value;if(!a)return;const n=$('#spn').value.trim(),id=uid(),mk=mkey(today),dd=pad(today.getDate()),w=spWho,c=spCat;let img=null;
+    if(spImg){t.disabled=true;try{await upImg(id,spImg);img=id;spImg=null}catch(er){t.disabled=false;setStatus(er.message||er,true);return}}
+    return mut(st=>{st.spend=st.spend||{};const l=st.spend[mk]=st.spend[mk]||[];if(!l.some(x=>x.id===id))l.push({id,d:dd,who:w,cat:c,amt:a,note:n,...(img?{img}:{})})})}
   if(d.spdel){const id=d.spdel,mk=d.spmk||mkey(today);if(t.dataset.sure!=='1'){t.dataset.sure='1';t.textContent='ลบ?';return}
     return mut(st=>{const l=(st.spend||{})[mk];if(l){const i=l.findIndex(x=>x.id===id);if(i>=0)l.splice(i,1)}})}
   if(d.dailypay){const id=d.dailypay,pid=uid(),dd=ymd(today);return mut(st=>{if(st.pays.some(p=>p.id===pid))return;const x=st.debts.find(y=>y.id===id);if(!x)return;const a=Math.min(+x.daily,+x.bal);x.bal=Math.max(0,+x.bal-a);st.pays.push({id:pid,debt:id,amt:a,date:dd})})}
@@ -374,7 +389,9 @@ document.addEventListener('submit',async e=>{const f=e.target;if(f.id==='pinf')r
   const nextOrder=Math.max(0,...S.debts.map(x=>x.order||0))+1;editing=null;
   mut(st=>{const a=arrOf(st,kind);const it=ed&&a.find(x=>x.id===ed);if(it){Object.assign(it,v);return}if(a.some(x=>x.id===nid))return;
     const n={id:nid,...v};if(kind==='debt'){n.order=nextOrder;n.start=n.bal;n.paid={}}if(kind==='bill')n.paid={};if(kind==='goal'&&!n.by)n.by=ymd(today);a.push(n)})});
-document.addEventListener('change',e=>{const t=e.target;
+document.addEventListener('change',async e=>{const t=e.target;
+  if(t.id==='spf'&&t.files[0]){const a=$('#spa').value,n=$('#spn').value;try{spImg=await shrink(t.files[0])}catch(er){setStatus(er.message,true)}route();$('#spa').value=a;$('#spn').value=n;return}
+  if(t.id==='spf2'&&t.files[0]&&spAtt){const[mk,id]=spAtt.split(':');spAtt=null;try{const data=await shrink(t.files[0]),rid=uid();await upImg(rid,data);return mut(st=>{const x=((st.spend||{})[mk]||[]).find(y=>y.id===id);if(x)x.img=rid})}catch(er){setStatus(er.message||er,true)}return}
   if(t.id==='onlybig'){S.ui_big=t.checked;return route()}
   if(t.dataset.mv){const[kind,id,k]=t.dataset.mv.split(':'),nd=t.value;if(!nd)return;
     if(kind==='salary')return mut(st=>{st.cfg.salaryMove={...(st.cfg.salaryMove||{}),[id]:nd}});
