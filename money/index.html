@@ -42,7 +42,7 @@ input,select{min-height:44px;border-radius:10px;border:1px solid var(--line);bac
   <h1>เงินเรา · กวาง & เป้</h1>
   <p>ปลดหนี้ เตือนวันจ่าย เก็บเงินเที่ยว ปรับแผนเองเมื่อรายได้ไม่ถึงเป้า</p>
   <nav class="tabs" id="tabs">
-    <a href="#home">ภาพรวม</a><a href="#income">รายได้เป้</a><a href="#debts">หนี้</a><a href="#bills">บิลประจำ</a><a href="#goals">เก็บเงิน</a><a href="#settings">ตั้งค่า</a>
+    <a href="#home">ภาพรวม</a><a href="#plan">รายวัน</a><a href="#income">รายได้เป้</a><a href="#debts">หนี้</a><a href="#bills">บิลประจำ</a><a href="#goals">เก็บเงิน</a><a href="#settings">ตั้งค่า</a>
   </nav>
 </header>
 <style>
@@ -85,6 +85,13 @@ h2{font-size:22px;margin:28px 0 10px;line-height:1.2}
 </style>
 <div class="lock" id="lock" hidden><div class="box"><h2>เงินเรา</h2><p>ใส่รหัส 6 หลักเพื่อเปิด</p>
 <form id="pinf"><input id="pin" type="password" inputmode="numeric" maxlength="12" autocomplete="off" aria-label="รหัส"><button type="submit" id="pinb">เปิด</button></form><p id="pinmsg"></p></div></div>
+<style>
+.pday{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px;background:var(--card)}
+.pday.neg-day{border-color:var(--warn)}
+.ph{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.ph .r{margin-left:auto}
+.pi{display:grid;grid-template-columns:minmax(0,1fr) auto 9.5em;gap:8px;align-items:center;padding:6px 0 0;font-size:15px}
+.pi input{min-height:36px;font-size:14px;padding:0 6px}
+</style>
 <main class="page">
   <div class="status" id="status">กำลังโหลดข้อมูล…</div>
   <div id="view"></div>
@@ -172,24 +179,34 @@ function dueList(){
   return out.sort((a,b)=>a.diff-b.diff);
 }
 
-function cashForecast(){ // day by day from the last cash entry to the end of the month the next salary arrives in
+const TH_D=['อา','จ','อ','พ','พฤ','ศ','ส'];
+function billDate(b,y,m){const k=y+'-'+pad(m+1),mv=(b.move||{})[k];if(mv)return parseD(mv);const D=new Date(y,m+1,0).getDate();return new Date(y,m,Math.min(+b.day||1,D))}
+function simulate(endDate){ // day-by-day cash plan from the last cash entry
   const cash=S.cfg.cash;if(!cash||cash.amt===undefined||cash.amt==='')return null;
-  const start=parseD(cash.date);let bal=+cash.amt;const sd=+S.cfg.salaryDay||27;
-  let pay=new Date(start.getFullYear(),start.getMonth(),sd);if(pay<=start)pay=new Date(start.getFullYear(),start.getMonth()+1,sd);
-  const end=new Date(pay.getFullYear(),pay.getMonth()+1,0);
-  let low={bal,d:start};const events=[];const daily=S.debts.filter(d=>+d.daily>0&&+d.bal>0).map(d=>({d,rem:+d.bal,paid:0,last:null}));
+  const start=parseD(cash.date);const end=endDate||new Date(today.getFullYear(),today.getMonth()+2,0);
+  const ev={};const add=(d,x)=>{const key=ymd(d);(ev[key]=ev[key]||[]).push(x)};
+  for(let mm=new Date(start.getFullYear(),start.getMonth()-1,1);mm<=end;mm=new Date(mm.getFullYear(),mm.getMonth()+1,1)){
+    const y=mm.getFullYear(),m=mm.getMonth(),k=mkey(mm);
+    for(const b of S.bills){if(!(+b.amt>0)||!b.day||(b.paid||{})[k])continue;add(billDate(b,y,m),{kind:'bill',id:b.id,k,name:b.name,amt:+b.amt})}
+    const sd=+S.cfg.salaryDay||27,smv=(S.cfg.salaryMove||{})[k];add(smv?parseD(smv):new Date(y,m,Math.min(sd,new Date(y,m+1,0).getDate())),{kind:'salary',k,name:'เงินเดือนกวาง',amt:+S.cfg.salary})}
+  for(const o of(S.cfg.oneoff||[]))if(o.date&&!o.done)add(parseD(o.date),{kind:'oneoff',id:o.id,name:o.name,amt:+o.amt});
+  for(const d of S.debts)if(d.due&&+d.bal>0)add(parseD(d.due),{kind:'due',id:d.id,name:'คืน '+d.name.replace('⚠️ ',''),amt:+d.bal});
+  const daily=S.debts.filter(d=>+d.daily>0&&+d.bal>0).map(d=>({d,rem:+d.bal}));
+  let bal=+cash.amt;const days=[];let low={bal,d:start},pay=null;
   for(let d=new Date(start.getFullYear(),start.getMonth(),start.getDate()+1);d<=end;d.setDate(d.getDate()+1)){
-    const k=mkey(d),v=(S.income[k]||{})[pad(d.getDate())];const got=v!==undefined&&v!==''?+v:target(d);bal+=got;bal-=+S.cfg.food+(+S.cfg.paeFood||0)+(got>0?(+S.cfg.fuel||0):0);
-    for(const x of daily){if(x.rem>0){const a=Math.min(+x.d.daily,x.rem);x.rem-=a;x.paid+=a;bal-=a;x.last=new Date(d)}}
-    for(const b of S.bills){if(b.day===d.getDate()&&+b.amt>0&&!(b.paid||{})[k]){bal-=+b.amt;events.push({d:new Date(d),t:b.name,a:-b.amt,bal})}}
-    for(const db of S.debts){if(db.due&&+db.bal>0&&parseD(db.due).getTime()===d.getTime()){bal-=+db.bal;events.push({d:new Date(d),t:'คืน '+db.name.replace('⚠️ ',''),a:-db.bal,bal})}}
-    for(const o of (S.cfg.oneoff||[])){if(o.date&&parseD(o.date).getTime()===d.getTime()){bal-=+o.amt;events.push({d:new Date(d),t:o.name,a:-o.amt,bal})}}
-    if(d.getTime()===pay.getTime()){bal+=+S.cfg.salary;events.push({d:new Date(d),t:'เงินเดือนกวางเข้า',a:+S.cfg.salary,bal})}
-    if(bal<low.bal)low={bal,d:new Date(d)}}
-  for(const x of daily)if(x.paid)events.push({d:x.last,t:`ผ่อน${x.d.name}วันละ ${B(x.d.daily)} (ครบ ${x.rem<=0?'ถึง '+dshort(x.last):'ยังไม่ครบ'})`,a:-x.paid,bal:null,sum:true});
-  events.sort((a,b)=>a.d-b.d||(a.sum?1:0)-(b.sum?1:0));
-  return{start,end,pay,low,events,bal};
+    const k=mkey(d),v=(S.income[k]||{})[pad(d.getDate())],logged=v!==undefined&&v!=='';const inc=logged?+v:target(d);
+    const items=(ev[ymd(d)]||[]).slice();let inn=inc,out=0;
+    for(const x of items){if(x.kind==='salary'){inn+=x.amt;if(!pay&&d>=today)pay=new Date(d)}else out+=x.amt}
+    let routine=+S.cfg.food+(+S.cfg.paeFood||0)+(inc>0?(+S.cfg.fuel||0):0),dly=0;
+    for(const x of daily)if(x.rem>0){const a=Math.min(+x.d.daily,x.rem);x.rem-=a;dly+=a;routine+=a}
+    bal+=inn-out-routine;const row={d:new Date(d),inc,logged,items,routine,dly,inn,out,bal};days.push(row);if(bal<low.bal)low={bal,d:new Date(d)}}
+  return{start,end,days,low,pay,bal};
 }
+function cashForecast(){const sim=simulate();if(!sim)return null;
+  const pay=sim.pay||sim.end,end=new Date(pay.getFullYear(),pay.getMonth()+1,0);const ds=sim.days.filter(r=>r.d<=end);
+  let low={bal:+S.cfg.cash.amt,d:sim.start};for(const r of ds)if(r.bal<low.bal)low={bal:r.bal,d:r.d};
+  const events=[];for(const r of ds)for(const x of r.items)events.push({d:r.d,t:x.name,a:x.kind==='salary'?x.amt:-x.amt,bal:r.bal});
+  return{start:sim.start,end,pay,low,events,bal:ds.length?ds[ds.length-1].bal:+S.cfg.cash.amt}}
 const dshort=d=>d.getDate()+' '+TH_M[d.getMonth()];
 function cashCard(){const f=cashForecast(),c=S.cfg.cash||{};
   return `<h2>เงินในมือตอนนี้</h2><div class="big"><div class="quick"><input id="cashv" type="number" inputmode="decimal" placeholder="ตอนนี้มีเงินรวมเท่าไหร่" value="${c.amt??''}"><button class="pri" id="cashs">อัปเดต</button></div>
@@ -236,6 +253,16 @@ V.home=()=>{
   <div class="row"><span>เก็บเงินตามเป้าหมาย</span><span class="r num">−${B(c.need)}</span></div>
   <div class="row"><b>เหลือคืนหนี้</b><b class="r num">${B(c.debt)}</b></div>`;
 };
+V.plan=()=>{const sim=simulate();
+  if(!sim)return `<h2 style="margin-top:0">แผนรายวัน</h2><p class="sub">ใส่ "เงินในมือตอนนี้" ที่หน้าภาพรวมก่อน แล้วแผนรายวันจะขึ้นที่นี่</p>`;
+  const onlyBig=S.ui_big!==false;
+  return `<h2 style="margin-top:0">แผนรายวัน</h2><p class="sub">เริ่มจากเงินในมือ <b class="num">${B(S.cfg.cash.amt)}</b> (${esc(S.cfg.cash.date)}) · รายได้เป้คิดตามเป้า ถ้ายังไม่บันทึก · หักค่ากิน น้ำมัน และผ่อนรายวันทุกวัน · <b>เปลี่ยนวันที่ในช่องวันที่ เพื่อเลื่อนรายการไปวันอื่น</b></p>
+  <div class="note ${sim.low.bal<0?'bad':'good'}">${sim.low.bal<0?`ต่ำสุด <b class="num">${B(sim.low.bal)}</b> วันที่ ${dshort(sim.low.d)} · ลองเลื่อนรายการที่ไม่ด่วนไปหลังวันเงินเดือนเข้า`:`ทุกวันเงินพอ · ต่ำสุด <b class="num">${B(sim.low.bal)}</b> วันที่ ${dshort(sim.low.d)}`}</div>
+  <label class="sub" style="display:flex;gap:8px;align-items:center;margin:6px 0 12px"><input type="checkbox" id="onlybig" style="width:auto;min-height:0" ${onlyBig?'checked':''}> แสดงเฉพาะวันที่มีรายการจ่าย/รับเงิน</label>
+  <div class="plan">${sim.days.filter(r=>!onlyBig||r.items.length||r.bal<0).map(r=>`<div class="pday ${r.bal<0?'neg-day':''}">
+    <div class="ph"><b>${r.d.getDate()} ${TH_M[r.d.getMonth()]} ${TH_D[r.d.getDay()]}</b><span class="sub num">เป้${r.logged?'ได้':'คาด'} +${B(r.inc).slice(1)} · ประจำวัน −${B(r.routine).slice(1)}</span><span class="r num ${r.bal<0?'neg':''}"><b>${B(r.bal)}</b> ${r.bal<0?'🔴':'🟢'}</span></div>
+    ${r.items.map(x=>`<div class="pi"><span>${x.kind==='salary'?'💰 ':''}${esc(x.name)}</span><span class="num ${x.kind==='salary'?'pos':''}">${x.kind==='salary'?'+':'−'}${B(x.amt).slice(1)}</span>${x.kind==='salary'?`<input type="date" data-mv="salary:${x.k}" value="${ymd(r.d)}" aria-label="เลื่อนวัน">`:`<input type="date" data-mv="${x.kind}:${esc(x.id)}:${x.k||''}" value="${ymd(r.d)}" aria-label="เลื่อนวัน">`}</div>`).join('')}
+  </div>`).join('')}</div>`};
 V.income=()=>{
   const y=today.getFullYear(),m=today.getMonth(),c=monthCalc(today),inc=S.income[c.k]||{};let h='';
   for(let d=1;d<=c.D;d++){const dt=new Date(y,m,d),t=target(dt),v=inc[pad(d)];const df=v!==undefined&&v!==''?(+v-t):null;
@@ -311,6 +338,12 @@ document.addEventListener('submit',async e=>{const f=e.target;if(f.id==='pinf')r
   mut(st=>{const a=arrOf(st,kind);const it=ed&&a.find(x=>x.id===ed);if(it){Object.assign(it,v);return}if(a.some(x=>x.id===nid))return;
     const n={id:nid,...v};if(kind==='debt'){n.order=nextOrder;n.start=n.bal;n.paid={}}if(kind==='bill')n.paid={};if(kind==='goal'&&!n.by)n.by=ymd(today);a.push(n)})});
 document.addEventListener('change',e=>{const t=e.target;
+  if(t.id==='onlybig'){S.ui_big=t.checked;return route()}
+  if(t.dataset.mv){const[kind,id,k]=t.dataset.mv.split(':'),nd=t.value;if(!nd)return;
+    if(kind==='salary')return mut(st=>{st.cfg.salaryMove={...(st.cfg.salaryMove||{}),[id]:nd}});
+    if(kind==='bill')return mut(st=>{const b=st.bills.find(x=>x.id===id);if(b)b.move={...(b.move||{}),[k]:nd}});
+    if(kind==='oneoff')return mut(st=>{const o=(st.cfg.oneoff||[]).find(x=>x.id===id);if(o)o.date=nd});
+    if(kind==='due')return mut(st=>{const d=st.debts.find(x=>x.id===id);if(d)d.due=nd});}
   if(t.dataset.day)return setIncome(t.dataset.day,t.value);
   if(t.dataset.extra){const k=t.dataset.extra,v=+t.value||0;return mut(st=>{st.cfg.extra={...(st.cfg.extra||{}),[k]:v}})}
   if(t.dataset.cfg){const k=t.dataset.cfg,v=+t.value||0;return mut(st=>{st.cfg[k]=v})}});
