@@ -172,24 +172,29 @@ function dueList(){
   return out.sort((a,b)=>a.diff-b.diff);
 }
 
-function cashForecast(){ // day by day until the next salary day
+function cashForecast(){ // day by day from the last cash entry to the end of the month the next salary arrives in
   const cash=S.cfg.cash;if(!cash||cash.amt===undefined||cash.amt==='')return null;
   const start=parseD(cash.date);let bal=+cash.amt;const sd=+S.cfg.salaryDay||27;
-  let end=new Date(start.getFullYear(),start.getMonth(),sd);if(end<=start)end=new Date(start.getFullYear(),start.getMonth()+1,sd);
-  let low={bal,d:start},events=[];
+  let pay=new Date(start.getFullYear(),start.getMonth(),sd);if(pay<=start)pay=new Date(start.getFullYear(),start.getMonth()+1,sd);
+  const end=new Date(pay.getFullYear(),pay.getMonth()+1,0);
+  let low={bal,d:start};const events=[];const daily=S.debts.filter(d=>+d.daily>0&&+d.bal>0).map(d=>({d,rem:+d.bal,paid:0,last:null}));
   for(let d=new Date(start.getFullYear(),start.getMonth(),start.getDate()+1);d<=end;d.setDate(d.getDate()+1)){
     const k=mkey(d),v=(S.income[k]||{})[pad(d.getDate())];bal+=v!==undefined&&v!==''?+v:target(d);bal-=+S.cfg.food;
+    for(const x of daily){if(x.rem>0){const a=Math.min(+x.d.daily,x.rem);x.rem-=a;x.paid+=a;bal-=a;x.last=new Date(d)}}
     for(const b of S.bills){if(b.day===d.getDate()&&+b.amt>0&&!(b.paid||{})[k]){bal-=+b.amt;events.push({d:new Date(d),t:b.name,a:-b.amt,bal})}}
-    if(d.getTime()===end.getTime()){bal+=+S.cfg.salary;events.push({d:new Date(d),t:'เงินเดือนกวางเข้า',a:+S.cfg.salary,bal})}
+    for(const db of S.debts){if(db.due&&+db.bal>0&&parseD(db.due).getTime()===d.getTime()){bal-=+db.bal;events.push({d:new Date(d),t:'คืน '+db.name.replace('⚠️ ',''),a:-db.bal,bal})}}
+    if(d.getTime()===pay.getTime()){bal+=+S.cfg.salary;events.push({d:new Date(d),t:'เงินเดือนกวางเข้า',a:+S.cfg.salary,bal})}
     if(bal<low.bal)low={bal,d:new Date(d)}}
-  return{start,end,low,events,bal};
+  for(const x of daily)if(x.paid)events.push({d:x.last,t:`ผ่อน${x.d.name}วันละ ${B(x.d.daily)} (ครบ ${x.rem<=0?'ถึง '+dshort(x.last):'ยังไม่ครบ'})`,a:-x.paid,bal:null,sum:true});
+  events.sort((a,b)=>a.d-b.d||(a.sum?1:0)-(b.sum?1:0));
+  return{start,end,pay,low,events,bal};
 }
 const dshort=d=>d.getDate()+' '+TH_M[d.getMonth()];
 function cashCard(){const f=cashForecast(),c=S.cfg.cash||{};
   return `<h2>เงินในมือตอนนี้</h2><div class="big"><div class="quick"><input id="cashv" type="number" inputmode="decimal" placeholder="ตอนนี้มีเงินรวมเท่าไหร่" value="${c.amt??''}"><button class="pri" id="cashs">อัปเดต</button></div>
-  <div class="sub" style="margin-top:6px">${c.date?'อัปเดตล่าสุด '+esc(c.date):'ใส่ยอดเงินที่มีจริงทุกกี่วันก็ได้ แอปจะคาดการณ์ว่าพอถึงวันเงินเดือนเข้าไหม'}</div>
-  ${f?`<div class="note ${f.low.bal<0?'bad':'good'}">${f.low.bal<0?`⚠️ เงินจะติดลบประมาณ <b>${dshort(f.low.d)}</b> (ต่ำสุด <b class="num">${B(f.low.bal)}</b>) · ลดค่ากินหรือเลื่อนบิลที่ไม่ด่วน`:`ถึงวันเงินเดือนเข้า (${dshort(f.end)}) เงินพอ · ต่ำสุดประมาณ <b class="num">${B(f.low.bal)}</b> วันที่ ${dshort(f.low.d)}`}</div>
-  ${f.events.map(e=>`<div class="row"><span>${dshort(e.d)} · ${esc(e.t)}</span><span class="r num ${e.a<0?'':'pos'}">${e.a<0?'−':'+'}${B(Math.abs(e.a))}</span><span class="sub num" style="min-width:6em;text-align:right">เหลือ ${B(e.bal)}</span></div>`).join('')}
+  <div class="sub" style="margin-top:6px">${c.date?'อัปเดตล่าสุด '+esc(c.date):'ใส่ยอดเงินที่มีจริงทุกกี่วันก็ได้ แอปจะคาดการณ์ไปจนถึงสิ้นเดือนที่เงินเดือนเข้า'}</div>
+  ${f?`<div class="note ${f.low.bal<0?'bad':'good'}">${f.low.bal<0?`⚠️ เงินจะติดลบประมาณ <b>${dshort(f.low.d)}</b> (ต่ำสุด <b class="num">${B(f.low.bal)}</b>) · ลดค่ากินหรือเลื่อนบิลที่ไม่ด่วน`:`ถึงสิ้นเดือน (${dshort(f.end)}) เงินพอ · ต่ำสุดประมาณ <b class="num">${B(f.low.bal)}</b> วันที่ ${dshort(f.low.d)}`}</div>
+  ${f.events.map(e=>`<div class="row"><span>${dshort(e.d)} · ${esc(e.t)}</span><span class="r num ${e.a<0?'':'pos'}">${e.a<0?'−':'+'}${B(Math.abs(e.a))}</span><span class="sub num" style="min-width:6em;text-align:right">${e.bal===null?'รวมทั้งช่วง':'เหลือ '+B(e.bal)}</span></div>`).join('')}
   <p class="sub">คิดจากเป้าวิ่งตามเป้า (หรือยอดที่บันทึกแล้ว) และค่ากินวันละ ${B(S.cfg.food)}</p>`:''}</div>`}
 
 const dueTxt=x=>x.diff<0?'เลยมา '+(-x.diff)+' วัน':x.diff===0?'วันนี้':'อีก '+x.diff+' วัน';
@@ -236,7 +241,7 @@ V.income=()=>{
 V.debts=()=>{
   const po=payoff();const ds=[...S.debts].sort((a,b)=>a.order-b.order);
   return `<h2 style="margin-top:0">ลำดับคืนหนี้</h2><p class="sub">เงินเหลือแต่ละเดือนจะไล่จ่ายจากบนลงล่าง กด ▲▼ เพื่อสลับลำดับ หนี้ที่มีดอกเบี้ยควรอยู่บนสุด</p>`+
-  ds.map((d,i)=>{const p=po.find(x=>x.id===d.id);return `<div class="row"><span><b>${i+1}. ${esc(d.name)}</b><div class="sub">${d.bal<=0?'ปิดแล้ว ✅':p&&p.done?'ปิดได้ประมาณ '+mname(p.done):'ยังไม่ถึงคิว'}${d.day?' · จ่ายทุกวันที่ '+d.day:''}${d.note?' · '+esc(d.note):''}</div></span><span class="r num">${B(d.bal)}</span>
+  ds.map((d,i)=>{const p=po.find(x=>x.id===d.id);return `<div class="row"><span><b>${i+1}. ${esc(d.name)}</b><div class="sub">${d.bal<=0?'ปิดแล้ว ✅':p&&p.done?'ปิดได้ประมาณ '+mname(p.done):'ยังไม่ถึงคิว'}${d.day?' · จ่ายทุกวันที่ '+d.day:''}${+d.daily>0?' · ผ่อนวันละ '+B(d.daily):''}${d.due?' · คืนภายใน '+esc(d.due):''}${d.note?' · '+esc(d.note):''}</div></span><span class="r num">${B(d.bal)}</span>
    <span style="display:flex;gap:6px;flex-wrap:wrap"><button data-up="${d.id}" aria-label="เลื่อนขึ้น">▲</button><button data-dn="${d.id}" aria-label="เลื่อนลง">▼</button><input style="width:110px" type="number" inputmode="numeric" placeholder="บาท" id="p_${esc(d.id)}"><button class="pri" data-pay="${d.id}">จ่าย</button><button data-ed="debt:${d.id}">แก้</button></span></div>`}).join('')+
   form('debt')+history();
 };
@@ -256,7 +261,7 @@ V.settings=()=>{const f=[['salary','เงินเดือนกวาง / �
 let editing=null;
 function form(kind){
   const it=editing&&editing.kind===kind?(kind==='debt'?S.debts:kind==='bill'?S.bills:S.goals).find(x=>x.id===editing.id):null;
-  const F={debt:[['name','ชื่อหนี้','text'],['bal','ยอดค้าง','number'],['day','วันที่ต้องจ่าย (1–31 ถ้ามี)','number'],['min','จ่ายขั้นต่ำ/งวด','number'],['note','หมายเหตุ','text']],
+  const F={debt:[['name','ชื่อหนี้','text'],['bal','ยอดค้าง','number'],['day','วันที่ต้องจ่าย (1–31 ถ้ามี)','number'],['min','จ่ายขั้นต่ำ/งวด','number'],['daily','ผ่อนรายวัน (บาท/วัน)','number'],['due','ต้องคืนภายในวันที่','date'],['note','หมายเหตุ','text']],
     bill:[['name','ชื่อบิล','text'],['amt','ยอด/เดือน','number'],['day','วันที่ต้องจ่าย','number']],
     goal:[['name','ชื่อเป้าหมาย','text'],['target','เป้าหมาย (บาท)','number'],['saved','เก็บแล้ว','number'],['by','ภายในวันที่','date'],['note','หมายเหตุ','text']]}[kind];
   return `<h2>${it?'แก้':'เพิ่ม'}${{debt:'หนี้',bill:'บิล',goal:'เป้าหมาย'}[kind]}</h2><form class="form" data-form="${kind}">${F.map(([k,l,t])=>`<label>${l}<input name="${k}" type="${t}" ${t==='number'?'inputmode="numeric"':''} value="${esc(it?it[k]??'':'')}"></label>`).join('')}
@@ -294,7 +299,7 @@ document.addEventListener('click',async e=>{
     editing=null;return mut(st=>{const a=arrOf(st,kind),i=a.findIndex(x=>x.id===id);if(i>=0)a.splice(i,1)})}
 });
 document.addEventListener('submit',async e=>{const f=e.target;if(f.id==='pinf')return;e.preventDefault();const kind=f.dataset.form;if(!kind)return;
-  const v=Object.fromEntries(new FormData(f));for(const k of['bal','day','min','amt','target','saved'])if(k in v)v[k]=v[k]===''?(k==='day'?null:0):+v[k];
+  const v=Object.fromEntries(new FormData(f));for(const k of['bal','day','min','amt','target','saved','daily'])if(k in v)v[k]=v[k]===''?(k==='day'?null:0):+v[k];
   if(!v.name)return;const ed=editing&&editing.kind===kind?editing.id:null,nid=uid();
   const nextOrder=Math.max(0,...S.debts.map(x=>x.order||0))+1;editing=null;
   mut(st=>{const a=arrOf(st,kind);const it=ed&&a.find(x=>x.id===ed);if(it){Object.assign(it,v);return}if(a.some(x=>x.id===nid))return;
