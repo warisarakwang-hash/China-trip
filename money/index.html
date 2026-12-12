@@ -147,14 +147,14 @@ async function tripToken(){ // reuse the key already set up for the China trip s
 const target=d=>d.getDay()===5?S.cfg.fri:S.cfg.wd;
 function monthCalc(ref){
   const y=ref.getFullYear(),m=ref.getMonth(),D=new Date(y,m+1,0).getDate(),k=mkey(ref);
-  const inc=S.income[k]||{};let tgt=0,logged=0,loggedTgt=0,proj=0,leftDays=0,leftTgt=0;
+  const inc=S.income[k]||{};let tgt=0,logged=0,loggedTgt=0,proj=0,leftDays=0,leftTgt=0,runDays=0;
   for(let d=1;d<=D;d++){const dt=new Date(y,m,d),t=target(dt),v=inc[pad(d)];tgt+=t;
-    if(v!==undefined&&v!==''){logged+=+v;loggedTgt+=t;proj+=+v}else{proj+=t;if(dt>=today||k!==mkey(today)){leftDays++;leftTgt+=t}}}
-  const bills=S.bills.reduce((a,b)=>a+(+b.amt||0),0),extra=+((S.cfg.extra||{})[k]||0),out=bills+S.cfg.food*D+(+S.cfg.misc)+extra;
+    if(v!==undefined&&v!==''){logged+=+v;loggedTgt+=t;proj+=+v;if(+v>0)runDays++}else{proj+=t;runDays++;if(dt>=today||k!==mkey(today)){leftDays++;leftTgt+=t}}}
+  const bills=S.bills.reduce((a,b)=>a+(+b.amt||0),0),extra=+((S.cfg.extra||{})[k]||0),pae=(+S.cfg.paeFood||0)*D,fuel=(+S.cfg.fuel||0)*runDays,out=bills+S.cfg.food*D+(+S.cfg.misc)+extra+pae+fuel,outPlan=out-fuel+(+S.cfg.fuel||0)*D;
   const needs=S.goals.map(g=>{const rem=Math.max(0,g.target-g.saved),by=parseD(g.by);const ml=(by.getFullYear()-y)*12+(by.getMonth()-m)+1;return{g,rem,need:ml>0?rem/ml:0}});
   const need=needs.reduce((a,b)=>a+b.need,0);
-  const plan=S.cfg.salary+tgt-out-need, now_=S.cfg.salary+proj-out-need;
-  return{extra,D,k,tgt,logged,loggedTgt,gap:logged-loggedTgt,proj,leftDays,leftTgt,bills,out,need,needs,plan,debt:Math.max(0,now_),short:Math.min(0,now_)};
+  const plan=S.cfg.salary+tgt-outPlan-need, now_=S.cfg.salary+proj-out-need;
+  return{pae,fuel,extra,D,k,tgt,logged,loggedTgt,gap:logged-loggedTgt,proj,leftDays,leftTgt,bills,out,need,needs,plan,debt:Math.max(0,now_),short:Math.min(0,now_)};
 }
 function payoff(){ // simulate months ahead with planned targets
   const ds=[...S.debts].filter(d=>d.bal>0).sort((a,b)=>a.order-b.order).map(d=>({...d,left:+d.bal,done:null}));
@@ -179,7 +179,7 @@ function cashForecast(){ // day by day from the last cash entry to the end of th
   const end=new Date(pay.getFullYear(),pay.getMonth()+1,0);
   let low={bal,d:start};const events=[];const daily=S.debts.filter(d=>+d.daily>0&&+d.bal>0).map(d=>({d,rem:+d.bal,paid:0,last:null}));
   for(let d=new Date(start.getFullYear(),start.getMonth(),start.getDate()+1);d<=end;d.setDate(d.getDate()+1)){
-    const k=mkey(d),v=(S.income[k]||{})[pad(d.getDate())];bal+=v!==undefined&&v!==''?+v:target(d);bal-=+S.cfg.food;
+    const k=mkey(d),v=(S.income[k]||{})[pad(d.getDate())];const got=v!==undefined&&v!==''?+v:target(d);bal+=got;bal-=+S.cfg.food+(+S.cfg.paeFood||0)+(got>0?(+S.cfg.fuel||0):0);
     for(const x of daily){if(x.rem>0){const a=Math.min(+x.d.daily,x.rem);x.rem-=a;x.paid+=a;bal-=a;x.last=new Date(d)}}
     for(const b of S.bills){if(b.day===d.getDate()&&+b.amt>0&&!(b.paid||{})[k]){bal-=+b.amt;events.push({d:new Date(d),t:b.name,a:-b.amt,bal})}}
     for(const db of S.debts){if(db.due&&+db.bal>0&&parseD(db.due).getTime()===d.getTime()){bal-=+db.bal;events.push({d:new Date(d),t:'คืน '+db.name.replace('⚠️ ',''),a:-db.bal,bal})}}
@@ -195,7 +195,7 @@ function cashCard(){const f=cashForecast(),c=S.cfg.cash||{};
   <div class="sub" style="margin-top:6px">${c.date?'อัปเดตล่าสุด '+esc(c.date):'ใส่ยอดเงินที่มีจริงทุกกี่วันก็ได้ แอปจะคาดการณ์ไปจนถึงสิ้นเดือนที่เงินเดือนเข้า'}</div>
   ${f?`<div class="note ${f.low.bal<0?'bad':'good'}">${f.low.bal<0?`⚠️ เงินจะติดลบประมาณ <b>${dshort(f.low.d)}</b> (ต่ำสุด <b class="num">${B(f.low.bal)}</b>) · ลดค่ากินหรือเลื่อนบิลที่ไม่ด่วน`:`ถึงสิ้นเดือน (${dshort(f.end)}) เงินพอ · ต่ำสุดประมาณ <b class="num">${B(f.low.bal)}</b> วันที่ ${dshort(f.low.d)}`}</div>
   ${f.events.map(e=>`<div class="row"><span>${dshort(e.d)} · ${esc(e.t)}</span><span class="r num ${e.a<0?'':'pos'}">${e.a<0?'−':'+'}${B(Math.abs(e.a))}</span><span class="sub num" style="min-width:6em;text-align:right">${e.bal===null?'รวมทั้งช่วง':'เหลือ '+B(e.bal)}</span></div>`).join('')}
-  <p class="sub">คิดจากเป้าวิ่งตามเป้า (หรือยอดที่บันทึกแล้ว) และค่ากินวันละ ${B(S.cfg.food)}</p>`:''}</div>`}
+  <p class="sub">คิดจากเป้าวิ่งตามเป้า (หรือยอดที่บันทึกแล้ว) หักค่าน้ำมันเป้วันละ ${B(+S.cfg.fuel||0)} ค่ากินเป้ ${B(+S.cfg.paeFood||0)} และค่ากินกวาง ${B(S.cfg.food)}</p>`:''}</div>`}
 
 const dueTxt=x=>x.diff<0?'เลยมา '+(-x.diff)+' วัน':x.diff===0?'วันนี้':'อีก '+x.diff+' วัน';
 
@@ -228,6 +228,7 @@ V.home=()=>{
   <div class="row"><span>เงินเดือนกวาง + รายได้เป้ (คาด)</span><span class="r num">${B(S.cfg.salary+c.proj)}</span></div>
   <div class="row"><span>บิลประจำ</span><span class="r num">−${B(c.bills)}</span></div>
   <div class="row"><span>ค่ากิน (${c.D} วัน) + เผื่อจุกจิก</span><span class="r num">−${B(S.cfg.food*c.D+(+S.cfg.misc))}</span></div>
+  <div class="row"><span>ค่าน้ำมัน + ค่ากินเป้</span><span class="r num">−${B(c.pae+c.fuel)}</span></div>
   <div class="row"><span>รายจ่ายพิเศษเดือนนี้<div class="sub">เช่น ค่าหมอ ซ่อมรถ ของขวัญ</div></span><span class="r"><input style="width:130px;text-align:right" type="number" inputmode="numeric" data-extra="${c.k}" value="${c.extra||''}" placeholder="0"></span></div>
   <div class="row"><span>เก็บเงินตามเป้าหมาย</span><span class="r num">−${B(c.need)}</span></div>
   <div class="row"><b>เหลือคืนหนี้</b><b class="r num">${B(c.debt)}</b></div>`;
@@ -236,7 +237,7 @@ V.income=()=>{
   const y=today.getFullYear(),m=today.getMonth(),c=monthCalc(today),inc=S.income[c.k]||{};let h='';
   for(let d=1;d<=c.D;d++){const dt=new Date(y,m,d),t=target(dt),v=inc[pad(d)];const df=v!==undefined&&v!==''?(+v-t):null;
     h+=`<div class="day"><span class="num">${d} ${TH_M[m]} ${['อา','จ','อ','พ','พฤ','ศ','ส'][dt.getDay()]}</span><span class="sub num">เป้า ${B(t)}</span><input type="number" inputmode="numeric" data-day="${pad(d)}" value="${v??''}" placeholder="-"><span class="num ${df===null?'':df<0?'neg':'pos'}">${df===null?'':(df>0?'+':'')+B(df).replace('฿-','-฿')}</span></div>`}
-  return `<h2 style="margin-top:0">รายได้เป้ ${mname(today)}</h2><p class="sub">ได้แล้ว <b class="num">${B(c.logged)}</b> · ขาด/เกินเป้า <b class="num ${c.gap<0?'neg':'pos'}">${B(c.gap)}</b> · ช่องว่าง = ยังไม่บันทึก (คิดเป็นตามเป้าไว้ก่อน)</p>${h}`;
+  return `<h2 style="margin-top:0">รายได้เป้ ${mname(today)}</h2><p class="sub">ได้แล้ว <b class="num">${B(c.logged)}</b> · ขาด/เกินเป้า <b class="num ${c.gap<0?'neg':'pos'}">${B(c.gap)}</b> · ช่องว่าง = ยังไม่บันทึก (คิดเป็นตามเป้าไว้ก่อน) · ใส่ยอดก่อนหักค่าน้ำมันและค่ากินเป้</p>${h}`;
 };
 V.debts=()=>{
   const po=payoff();const ds=[...S.debts].sort((a,b)=>a.order-b.order);
@@ -251,7 +252,7 @@ V.bills=()=>{const k=mkey(today);return `<h2 style="margin-top:0">บิลป�
 V.goals=()=>`<h2 style="margin-top:0">เป้าหมายเก็บเงิน</h2><p class="sub">ระบบแบ่งเงินที่ต้องเก็บเท่าๆ กันทุกเดือนจนถึงวันเป้าหมาย และกันไว้ก่อนเอาไปคืนหนี้</p>`+
   S.goals.map(g=>`<div class="row"><span><b>${esc(g.name)}</b><div class="sub">ภายใน ${esc(g.by)}${g.note?' · '+esc(g.note):''}</div></span><span class="r num">${B(g.saved)} / ${B(g.target)}</span><span style="display:flex;gap:6px"><input style="width:110px" type="number" inputmode="numeric" placeholder="บาท" id="g_${esc(g.id)}"><button class="pri" data-save="${g.id}">เก็บ</button><button data-ed="goal:${g.id}">แก้</button></span><div class="bar" style="flex-basis:100%"><i style="width:${Math.min(100,g.saved/g.target*100)}%"></i></div></div>`).join('')+form('goal');
 
-V.settings=()=>{const f=[['salary','เงินเดือนกวาง / เดือน'],['wd','เป้ารายได้เป้ วันธรรมดา'],['fri','เป้ารายได้เป้ วันศุกร์'],['food','ค่ากินต่อวัน (2 คน)'],['misc','เผื่อจุกจิก / เดือน']];
+V.settings=()=>{const f=[['salary','เงินเดือนกวาง / เดือน'],['wd','เป้ารายได้เป้ วันธรรมดา'],['fri','เป้ารายได้เป้ วันศุกร์'],['food','ค่ากินกวาง (และของใช้บ้าน) ต่อวัน'],['paeFood','ค่ากินเป้ ต่อวัน'],['fuel','ค่าน้ำมันเป้ ต่อวันที่วิ่ง'],['misc','เผื่อจุกจิก / เดือน']];
   return (canWrite?'':`<div class="setup"><b>เปิดซิงก์ (ทำครั้งเดียว โดยกวาง)</b><p class="sub">ต้องเปิดก่อนถึงจะบันทึกได้ เปิดแล้วเป้บันทึกได้เองเลย ไม่ต้องทำอะไร</p>
    <button class="pri" id="tripkey">ใช้กุญแจเดียวกับเว็บทริปจีน</button>
    <p class="sub" style="margin-top:12px">หรือวาง GitHub token (fine-grained · repo china-trip · Contents: Read and write)</p><div class="quick"><input id="tok" type="password" autocomplete="off" placeholder="github_pat_…"><button id="tokb">เปิดซิงก์</button></div><p class="sub" id="syncmsg"></p></div>`)+
