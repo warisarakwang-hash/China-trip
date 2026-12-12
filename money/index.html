@@ -79,12 +79,13 @@ h2{font-size:22px;margin:28px 0 10px;line-height:1.2}
 .lock .box{max-width:340px;width:100%;text-align:center}
 .lock h2{margin:0 0 6px;font-size:28px}
 .lock input{font-size:28px;text-align:center;letter-spacing:.4em;margin:16px 0 10px;background:#fff;color:#18211f}
+#keyv{font-size:15px;letter-spacing:0;text-align:left}
 .lock button{width:100%;background:var(--gold);color:#18211f;border:0;font-weight:700}
 .lock p{color:#b9cdc6;font-size:14px;min-height:1.5em}
 .setup{border:2px solid var(--gold);border-radius:14px;padding:14px;margin:0 0 16px;background:var(--card)}
 </style>
 <div class="lock" id="lock" hidden><div class="box"><h2>เงินเรา</h2><p>ใส่รหัส 6 หลักเพื่อเปิด</p>
-<form id="pinf"><input id="pin" type="password" inputmode="numeric" maxlength="12" autocomplete="off" aria-label="รหัส"><button type="submit" id="pinb">เปิด</button></form><p id="pinmsg"></p></div></div>
+<form id="pinf"><input id="pin" type="password" inputmode="numeric" maxlength="12" autocomplete="off" aria-label="รหัส"><button type="submit" id="pinb">เปิด</button></form><p id="pinmsg"></p><form id="keyf" hidden><input id="keyv" type="text" autocomplete="off" placeholder="วางลิงก์ทั้งหมดที่กวางส่งให้ตรงนี้" aria-label="ลิงก์"><button type="submit">ตกลง</button></form></div></div>
 <style>
 .pday{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px;background:var(--card)}
 .pday.neg-day{border-color:var(--warn)}
@@ -398,7 +399,8 @@ async function unlock(pin,silent){
     canWrite=await loadToken();setStatus(canWrite?'● ข้อมูลตรงกันทั้งกวางและเป้':'เปิดดูได้ แต่ยังบันทึกไม่ได้ ไปที่แท็บตั้งค่าเพื่อเปิดซิงก์',!canWrite);route()}
   catch(e){LSS('ngr_pin',null);$('#lock').hidden=false;msg.textContent=(e.name==='OperationError'?'รหัสไม่ถูก ลองใหม่':(e.message||'เปิดไม่ได้'))}}
 $('#pinf').addEventListener('submit',e=>{e.preventDefault();unlock($('#pin').value.trim())});
-if(!secret){$('#lock').hidden=false;$('#pinf').hidden=true;$('#pinmsg').textContent='เปิดจากลิงก์ที่กวางส่งให้ (ลิงก์ที่มี #k=…) ครั้งแรกครั้งเดียว'}
+$('#keyf').addEventListener('submit',e=>{e.preventDefault();const v=$('#keyv').value.trim(),m=v.match(/k=([A-Za-z0-9]+)/)||v.match(/^([A-Za-z0-9]{16,})$/);if(!m){$('#pinmsg').textContent='ลิงก์ไม่ครบ ต้องมีส่วน #k=… ต่อท้าย';return}LSS('ngr_secret',m[1]);location.replace(location.pathname+'#home');location.reload()});
+if(!secret){$('#lock').hidden=false;$('#pinf').hidden=true;$('#keyf').hidden=false;$('#pinmsg').textContent='ครั้งแรก: วางลิงก์เต็มที่กวางส่งให้ (มี #k=… ต่อท้าย)'}
 else{const p=LSG('ngr_pin');if(p)unlock(p,true);else $('#lock').hidden=false;route()}
 
 }
