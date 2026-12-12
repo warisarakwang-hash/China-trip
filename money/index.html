@@ -125,7 +125,8 @@ async function seal(obj,k=key){const iv=crypto.getRandomValues(new Uint8Array(12
 async function unseal(text,k=key){const o=JSON.parse(text);const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(o.iv)},k,unb64(o.ct));return JSON.parse(new TextDecoder().decode(pt))}
 async function gh(path,opts={},auth=true){const headers={Accept:'application/vnd.github+json',...(opts.headers||{})};if(auth&&token)headers.Authorization='Bearer '+token;return fetch(GH.api+path,{...opts,headers,cache:'no-store'})}
 const cp=f=>`/repos/${GH.owner}/${GH.repo}/contents/${f}`;
-async function readFile(f,auth=true){const r=await gh(`${cp(f)}?ref=${GH.branch}&t=${Date.now()}`,{},auth);if(r.status===404)return null;if(!r.ok)throw new Error('อ่านไม่ได้ ('+r.status+')');const j=await r.json();return{sha:j.sha,text:b64utf8(j.content)}}
+async function readRaw(f){try{const r=await fetch(`https://raw.githubusercontent.com/${GH.owner}/${GH.repo}/${GH.branch}/${f}?t=${Date.now()}`,{cache:'no-store'});if(r.status===404)return null;if(!r.ok)return undefined;const t=await r.text();let h=0;for(let i=0;i<t.length;i++)h=(h*31+t.charCodeAt(i))|0;return{sha:'raw'+h,text:t}}catch(e){return undefined}}
+async function readFile(f,auth=true){if(!(auth&&token)){const x=await readRaw(f);if(x!==undefined)return x}const r=await gh(`${cp(f)}?ref=${GH.branch}&t=${Date.now()}`,{},auth);if(r.status===404)return null;if(!r.ok)throw new Error(r.status===403?'GitHub จำกัดการเปิดชั่วคราว รอ 5–10 นาทีแล้วลองใหม่':'อ่านไม่ได้ ('+r.status+')');const j=await r.json();return{sha:j.sha,text:b64utf8(j.content)}}
 async function writeFile(f,text,s,msg){const body={message:msg,content:utf8b64(text),branch:GH.branch};if(s)body.sha=s;
   const r=await gh(cp(f),{method:'PUT',body:JSON.stringify(body),headers:{'Content-Type':'application/json'}});
   if(r.status===409||r.status===422)return{conflict:true};if(r.status===401||r.status===403){const e=new Error('กุญแจหมดอายุหรือไม่มีสิทธิ์');e.auth=true;throw e}
