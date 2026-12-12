@@ -158,7 +158,7 @@ function monthCalc(ref){
   const inc=S.income[k]||{};let tgt=0,logged=0,loggedTgt=0,proj=0,leftDays=0,leftTgt=0,runDays=0;
   for(let d=1;d<=D;d++){const dt=new Date(y,m,d),t=target(dt),v=inc[pad(d)];tgt+=t;
     if(v!==undefined&&v!==''){logged+=+v;loggedTgt+=t;proj+=+v;if(+v>0)runDays++}else{proj+=t;runDays++;if(dt>=today||k!==mkey(today)){leftDays++;leftTgt+=t}}}
-  const bills=S.bills.reduce((a,b)=>a+(+b.amt||0),0),extra=+((S.cfg.extra||{})[k]||0)+(S.cfg.oneoff||[]).filter(o=>o.date&&o.date.slice(0,7)===k).reduce((a,o)=>a+(+o.amt||0),0),pae=(+S.cfg.paeFood||0)*D,fuel=(+S.cfg.fuel||0)*runDays,out=bills+foodAt(new Date(y,m,1))*D+(+S.cfg.misc)+extra+pae+fuel,outPlan=out-fuel+(+S.cfg.fuel||0)*D;
+  const bills=S.bills.reduce((a,b)=>a+(+b.amt||0),0),extra=+((S.cfg.extra||{})[k]||0)+(S.cfg.oneoff||[]).filter(o=>o.date&&!o.goal&&o.date.slice(0,7)===k).reduce((a,o)=>a+(+o.amt||0),0),pae=(+S.cfg.paeFood||0)*D,fuel=(+S.cfg.fuel||0)*runDays,out=bills+foodAt(new Date(y,m,1))*D+(+S.cfg.misc)+extra+pae+fuel,outPlan=out-fuel+(+S.cfg.fuel||0)*D;
   const needs=S.goals.map(g=>{const rem=Math.max(0,g.target-g.saved),by=parseD(g.by);const ml=(by.getFullYear()-y)*12+(by.getMonth()-m)+1;return{g,rem,need:ml>0?rem/ml:0}});
   const need=needs.reduce((a,b)=>a+b.need,0);
   const plan=S.cfg.salary+tgt-outPlan-need, now_=S.cfg.salary+proj-out-need;
