@@ -42,7 +42,7 @@ input,select{min-height:44px;border-radius:10px;border:1px solid var(--line);bac
   <h1>เงินเรา · กวาง & เป้</h1>
   <p>ปลดหนี้ เตือนวันจ่าย เก็บเงินเที่ยว ปรับแผนเองเมื่อรายได้ไม่ถึงเป้า</p>
   <nav class="tabs" id="tabs">
-    <a href="#home">ภาพรวม</a><a href="#plan">รายวัน</a><a href="#income">รายได้เป้</a><a href="#debts">หนี้</a><a href="#bills">บิลประจำ</a><a href="#goals">เก็บเงิน</a><a href="#settings">ตั้งค่า</a>
+    <a href="#home">ภาพรวม</a><a href="#plan">รายวัน</a><a href="#spend">ใช้จ่าย</a><a href="#income">รายได้เป้</a><a href="#debts">หนี้</a><a href="#bills">บิลประจำ</a><a href="#goals">เก็บเงิน</a><a href="#settings">ตั้งค่า</a>
   </nav>
 </header>
 <style>
@@ -129,7 +129,7 @@ async function writeFile(f,text,s,msg){const body={message:msg,content:utf8b64(t
   const r=await gh(cp(f),{method:'PUT',body:JSON.stringify(body),headers:{'Content-Type':'application/json'}});
   if(r.status===409||r.status===422)return{conflict:true};if(r.status===401||r.status===403){const e=new Error('กุญแจหมดอายุหรือไม่มีสิทธิ์');e.auth=true;throw e}
   if(!r.ok)throw new Error('บันทึกไม่ได้ ('+r.status+')');const j=await r.json();return{sha:j.content.sha}}
-function norm(st){const o=JSON.parse(JSON.stringify(EMPTY));Object.assign(o,st||{});o.cfg={...EMPTY.cfg,...(st&&st.cfg||{})};for(const k of['bills','debts','goals','pays'])if(!Array.isArray(o[k]))o[k]=[];if(!o.income||typeof o.income!=='object')o.income={};return o}
+function norm(st){const o=JSON.parse(JSON.stringify(EMPTY));Object.assign(o,st||{});o.cfg={...EMPTY.cfg,...(st&&st.cfg||{})};for(const k of['bills','debts','goals','pays'])if(!Array.isArray(o[k]))o[k]=[];if(!o.income||typeof o.income!=='object')o.income={};if(!o.spend||typeof o.spend!=='object')o.spend={};return o}
 function setStatus(t,bad){const s=$('#status');s.textContent=t;s.style.color=bad?'var(--warn)':''}
 function mut(fn){fn(S);pending.push(fn);try{LSS('ngr_pending_hint','1')}catch(e){}route();clearTimeout(timer);timer=setTimeout(flush,1200)}
 async function flush(){
@@ -152,12 +152,13 @@ async function tripToken(){ // reuse the key already set up for the China trip s
 
 // ---- maths ----
 const target=d=>d.getDay()===5?S.cfg.fri:S.cfg.wd;
+const foodAt=d=>{const f2=S.cfg.food2;return f2&&f2.from&&d>=parseD(f2.from)?+f2.amt:+S.cfg.food};
 function monthCalc(ref){
   const y=ref.getFullYear(),m=ref.getMonth(),D=new Date(y,m+1,0).getDate(),k=mkey(ref);
   const inc=S.income[k]||{};let tgt=0,logged=0,loggedTgt=0,proj=0,leftDays=0,leftTgt=0,runDays=0;
   for(let d=1;d<=D;d++){const dt=new Date(y,m,d),t=target(dt),v=inc[pad(d)];tgt+=t;
     if(v!==undefined&&v!==''){logged+=+v;loggedTgt+=t;proj+=+v;if(+v>0)runDays++}else{proj+=t;runDays++;if(dt>=today||k!==mkey(today)){leftDays++;leftTgt+=t}}}
-  const bills=S.bills.reduce((a,b)=>a+(+b.amt||0),0),extra=+((S.cfg.extra||{})[k]||0)+(S.cfg.oneoff||[]).filter(o=>o.date&&o.date.slice(0,7)===k).reduce((a,o)=>a+(+o.amt||0),0),pae=(+S.cfg.paeFood||0)*D,fuel=(+S.cfg.fuel||0)*runDays,out=bills+S.cfg.food*D+(+S.cfg.misc)+extra+pae+fuel,outPlan=out-fuel+(+S.cfg.fuel||0)*D;
+  const bills=S.bills.reduce((a,b)=>a+(+b.amt||0),0),extra=+((S.cfg.extra||{})[k]||0)+(S.cfg.oneoff||[]).filter(o=>o.date&&o.date.slice(0,7)===k).reduce((a,o)=>a+(+o.amt||0),0),pae=(+S.cfg.paeFood||0)*D,fuel=(+S.cfg.fuel||0)*runDays,out=bills+foodAt(new Date(y,m,1))*D+(+S.cfg.misc)+extra+pae+fuel,outPlan=out-fuel+(+S.cfg.fuel||0)*D;
   const needs=S.goals.map(g=>{const rem=Math.max(0,g.target-g.saved),by=parseD(g.by);const ml=(by.getFullYear()-y)*12+(by.getMonth()-m)+1;return{g,rem,need:ml>0?rem/ml:0}});
   const need=needs.reduce((a,b)=>a+b.need,0);
   const plan=S.cfg.salary+tgt-outPlan-need, now_=S.cfg.salary+proj-out-need;
@@ -197,7 +198,7 @@ function simulate(endDate){ // day-by-day cash plan from the last cash entry
     const k=mkey(d),v=(S.income[k]||{})[pad(d.getDate())],logged=v!==undefined&&v!=='';const inc=logged?+v:target(d);
     const items=(ev[ymd(d)]||[]).slice();let inn=inc,out=0;
     for(const x of items){if(x.kind==='salary'){inn+=x.amt;if(!pay&&d>=today)pay=new Date(d)}else out+=x.amt}
-    let routine=+S.cfg.food+(+S.cfg.paeFood||0)+(inc>0?(+S.cfg.fuel||0):0),dly=0;
+    let routine=foodAt(d)+(+S.cfg.paeFood||0)+(inc>0?(+S.cfg.fuel||0):0),dly=0;
     for(const x of daily)if(x.rem>0){const a=Math.min(+x.d.daily,x.rem);x.rem-=a;dly+=a;routine+=a}
     bal+=inn-out-routine;const row={d:new Date(d),inc,logged,items,routine,dly,inn,out,bal};days.push(row);if(bal<low.bal)low={bal,d:new Date(d)}}
   return{start,end,days,low,pay,bal};
@@ -215,7 +216,7 @@ function cashCard(){const f=cashForecast(),c=S.cfg.cash||{};
   ${f.events.map(e=>`<div class="row"><span>${dshort(e.d)} · ${esc(e.t)}</span><span class="r num ${e.a<0?'':'pos'}">${e.a<0?'−':'+'}${B(Math.abs(e.a))}</span><span class="sub num" style="min-width:6em;text-align:right">${e.bal===null?'รวมทั้งช่วง':'เหลือ '+B(e.bal)}</span></div>`).join('')}
   <h2 style="font-size:18px">รายจ่ายครั้งเดียว</h2>${(S.cfg.oneoff||[]).slice().sort((a,b)=>a.date.localeCompare(b.date)).map(o=>`<div class="row"><span>${esc(o.date)} · ${esc(o.name)}</span><span class="r num">${B(o.amt)}</span><button data-oneoffdel="${esc(o.id)}" aria-label="ลบ">ลบ</button></div>`).join('')||'<p class="sub">ยังไม่มี</p>'}
   <div class="form"><label>วันที่<input id="oo_d" type="date"></label><label>รายการ<input id="oo_n" type="text" placeholder="เช่น ค่าหมอแมว"></label><label>บาท<input id="oo_a" type="number" inputmode="numeric"></label><button class="pri" type="button" id="oo_add">เพิ่ม</button></div>
-  <p class="sub">คิดจากเป้าวิ่งตามเป้า (หรือยอดที่บันทึกแล้ว) หักค่าน้ำมันเป้วันละ ${B(+S.cfg.fuel||0)} ค่ากินเป้ ${B(+S.cfg.paeFood||0)} และค่ากินกวาง ${B(S.cfg.food)}</p>`:''}</div>`}
+  <p class="sub">คิดจากเป้าวิ่งตามเป้า (หรือยอดที่บันทึกแล้ว) หักค่าน้ำมันเป้วันละ ${B(+S.cfg.fuel||0)} ค่ากินเป้ ${B(+S.cfg.paeFood||0)} และค่ากินกวาง ${B(foodAt(today))}${S.cfg.food2?' (ตั้งแต่ '+esc(S.cfg.food2.from)+' วันละ '+B(S.cfg.food2.amt)+')':''}</p>`:''}</div>`}
 
 const dueTxt=x=>x.diff<0?'เลยมา '+(-x.diff)+' วัน':x.diff===0?'วันนี้':'อีก '+x.diff+' วัน';
 
@@ -247,7 +248,7 @@ V.home=()=>{
   <h2>เดือนนี้เงินไปไหน</h2>
   <div class="row"><span>เงินเดือนกวาง + รายได้เป้ (คาด)</span><span class="r num">${B(S.cfg.salary+c.proj)}</span></div>
   <div class="row"><span>บิลประจำ</span><span class="r num">−${B(c.bills)}</span></div>
-  <div class="row"><span>ค่ากิน (${c.D} วัน) + เผื่อจุกจิก</span><span class="r num">−${B(S.cfg.food*c.D+(+S.cfg.misc))}</span></div>
+  <div class="row"><span>ค่ากิน (${c.D} วัน) + เผื่อจุกจิก</span><span class="r num">−${B(foodAt(today)*c.D+(+S.cfg.misc))}</span></div>
   <div class="row"><span>ค่าน้ำมัน + ค่ากินเป้</span><span class="r num">−${B(c.pae+c.fuel)}</span></div>
   <div class="row"><span>รายจ่ายพิเศษเดือนนี้<div class="sub">เช่น ค่าหมอ ซ่อมรถ ของขวัญ</div></span><span class="r"><input style="width:130px;text-align:right" type="number" inputmode="numeric" data-extra="${c.k}" value="${c.extra||''}" placeholder="0"></span></div>
   <div class="row"><span>เก็บเงินตามเป้าหมาย</span><span class="r num">−${B(c.need)}</span></div>
@@ -263,6 +264,29 @@ V.plan=()=>{const sim=simulate();
     <div class="ph"><b>${r.d.getDate()} ${TH_M[r.d.getMonth()]} ${TH_D[r.d.getDay()]}</b><span class="sub num">เป้${r.logged?'ได้':'คาด'} +${B(r.inc).slice(1)} · ประจำวัน −${B(r.routine).slice(1)}</span><span class="r num ${r.bal<0?'neg':''}"><b>${B(r.bal)}</b> ${r.bal<0?'🔴':'🟢'}</span></div>
     ${r.items.map(x=>`<div class="pi"><span>${x.kind==='salary'?'💰 ':''}${esc(x.name)}</span><span class="num ${x.kind==='salary'?'pos':''}">${x.kind==='salary'?'+':'−'}${B(x.amt).slice(1)}</span>${x.kind==='salary'?`<input type="date" data-mv="salary:${x.k}" value="${ymd(r.d)}" aria-label="เลื่อนวัน">`:`<input type="date" data-mv="${x.kind}:${esc(x.id)}:${x.k||''}" value="${ymd(r.d)}" aria-label="เลื่อนวัน">`}</div>`).join('')}
   </div>`).join('')}</div>`};
+const CATS=[['food','กิน','🍚'],['fuel','น้ำมัน/เดินทาง','⛽'],['home','ของใช้บ้าน','🧴'],['cat','แมว','🐱'],['health','สุขภาพ','💊'],['fun','เที่ยว/บันเทิง','🎉'],['other','อื่นๆ','📦']];
+const catName=c=>(CATS.find(x=>x[0]===c)||CATS[6]);
+let spWho='กวาง',spCat='food',spMonth=null;
+V.spend=()=>{const mk=spMonth||mkey(today),[yy,mm]=mk.split('-').map(Number),ref=new Date(yy,mm-1,1),list=(S.spend||{})[mk]||[];
+  const isNow=mk===mkey(today),daysSoFar=Math.max(1,new Set(list.map(x=>x.d)).size);
+  const tday=list.filter(x=>isNow&&+x.d===today.getDate());
+  const byCat={},byWho={'กวาง':{},'เป้':{}};for(const x of list){byCat[x.cat]=(byCat[x.cat]||0)+ +x.amt;byWho[x.who]=byWho[x.who]||{};byWho[x.who][x.cat]=(byWho[x.who][x.cat]||0)+ +x.amt}
+  const tot=list.reduce((a,x)=>a+ +x.amt,0),max=Math.max(1,...Object.values(byCat));
+  const fK=(byWho['กวาง'].food||0)/daysSoFar,fP=(byWho['เป้'].food||0)/daysSoFar,fu=((byWho['เป้'].fuel||0)+(byWho['กวาง'].fuel||0))/daysSoFar;
+  const cmp=(lab,act,bud)=>`<div class="row"><span>${lab}</span><span class="r num ${act>bud?'neg':'pos'}">เฉลี่ย ${B(act)}/วัน</span><span class="sub num">งบ ${B(bud)}</span></div>`;
+  const prev=new Date(yy,mm-2,1),next=new Date(yy,mm,1);
+  return `<h2 style="margin-top:0">บันทึกค่าใช้จ่าย</h2>
+  ${isNow?`<div class="big"><div class="lab">วันนี้ ${today.getDate()} ${TH_M[today.getMonth()]} ใช้ไปแล้ว <b class="num">${B(tday.reduce((a,x)=>a+ +x.amt,0))}</b></div>
+   <div class="chips" role="group" aria-label="ใคร">${['กวาง','เป้'].map(w=>`<button data-who="${w}" class="${spWho===w?'pri':''}">${w}</button>`).join('')}</div>
+   <div class="chips" role="group" aria-label="หมวด">${CATS.map(c=>`<button data-cat="${c[0]}" class="${spCat===c[0]?'pri':''}">${c[2]} ${c[1]}</button>`).join('')}</div>
+   <div class="quick" style="grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto"><input id="spa" type="number" inputmode="decimal" placeholder="บาท"><input id="spn" type="text" placeholder="โน้ต (ถ้ามี)"><button class="pri" id="spadd">เพิ่ม</button></div>
+   ${tday.map(x=>`<div class="row"><span>${catName(x.cat)[2]} ${esc(x.who)} · ${esc(catName(x.cat)[1])}${x.note?' · '+esc(x.note):''}</span><span class="r num">${B(x.amt)}</span><button data-spdel="${esc(x.id)}" aria-label="ลบ">ลบ</button></div>`).join('')}</div>`:''}
+  <div class="chips" style="margin-top:18px"><button data-spm="${mkey(prev)}">‹ ${mname(prev)}</button><b style="align-self:center;padding:0 8px">${mname(ref)}</b>${next<=today?`<button data-spm="${mkey(next)}">${mname(next)} ›</button>`:''}</div>
+  <h2>สรุป ${mname(ref)} · รวม <span class="num">${B(tot)}</span></h2>
+  ${list.length?Object.entries(byCat).sort((a,b)=>b[1]-a[1]).map(([c,v])=>`<div class="row"><span>${catName(c)[2]} ${esc(catName(c)[1])}</span><span class="r num">${B(v)}</span><div class="bar" style="flex-basis:100%"><i style="width:${v/max*100}%"></i></div></div>`).join(''):'<p class="sub">ยังไม่มีรายการเดือนนี้</p>'}
+  ${list.length?`<h2>เทียบกับงบที่ตั้งไว้ (เฉลี่ยจาก ${daysSoFar} วันที่บันทึก)</h2>${cmp('ค่ากินกวาง',fK,foodAt(today))}${cmp('ค่ากินเป้',fP,+S.cfg.paeFood||0)}${cmp('น้ำมัน/เดินทาง',fu,+S.cfg.fuel||0)}
+   <p class="sub">ถ้าเฉลี่ยจริงต่างจากงบมาก แก้งบที่แท็บตั้งค่า แผนรายวันกับแผนปลดหนี้จะปรับตาม</p>
+   <h2>รายการทั้งเดือน</h2>${list.slice().sort((a,b)=>+b.d-+a.d).map(x=>`<div class="row"><span>${+x.d} ${TH_M[mm-1]} · ${catName(x.cat)[2]} ${esc(x.who)} · ${esc(catName(x.cat)[1])}${x.note?' · '+esc(x.note):''}</span><span class="r num">${B(x.amt)}</span><button data-spdel="${esc(x.id)}" data-spmk="${mk}" aria-label="ลบ">ลบ</button></div>`).join('')}`:''}`};
 V.income=()=>{
   const y=today.getFullYear(),m=today.getMonth(),c=monthCalc(today),inc=S.income[c.k]||{};let h='';
   for(let d=1;d<=c.D;d++){const dt=new Date(y,m,d),t=target(dt),v=inc[pad(d)];const df=v!==undefined&&v!==''?(+v-t):null;
@@ -287,6 +311,7 @@ V.settings=()=>{const f=[['salary','เงินเดือนกวาง / �
    <button class="pri" id="tripkey">ใช้กุญแจเดียวกับเว็บทริปจีน</button>
    <p class="sub" style="margin-top:12px">หรือวาง GitHub token (fine-grained · repo china-trip · Contents: Read and write)</p><div class="quick"><input id="tok" type="password" autocomplete="off" placeholder="github_pat_…"><button id="tokb">เปิดซิงก์</button></div><p class="sub" id="syncmsg"></p></div>`)+
   `<h2 style="margin-top:0">ตั้งค่า</h2><div class="grid2">${f.map(([k,l])=>`<label>${l}<input type="number" inputmode="numeric" data-cfg="${k}" value="${S.cfg[k]}"></label>`).join('')}</div>
+  <h2>ปรับค่ากินกวางตั้งแต่วันที่</h2><div class="grid2"><label>ตั้งแต่วันที่<input type="date" data-f2="from" value="${esc((S.cfg.food2||{}).from||'')}"></label><label>วันละ (บาท)<input type="number" inputmode="numeric" data-f2="amt" value="${(S.cfg.food2||{}).amt??''}"></label></div>
   <p class="sub" style="margin-top:20px">ข้อมูลเข้ารหัสก่อนเก็บบน GitHub เปิดได้เฉพาะคนที่มีลิงก์และรหัส</p><button id="logout">ล็อกเครื่องนี้ (ต้องใส่รหัสใหม่)</button>`};
 
 let editing=null;
@@ -317,6 +342,13 @@ document.addEventListener('click',async e=>{
   if(t.id==='qs')return setIncome(pad(today.getDate()),$('#qv').value);
   if(t.id==='oo_add'){const dd=$('#oo_d').value,n=$('#oo_n').value.trim(),a=+$('#oo_a').value;if(!dd||!n||!a)return;const id=uid();return mut(st=>{st.cfg.oneoff=[...(st.cfg.oneoff||[]).filter(x=>x.id!==id),{id,date:dd,name:n,amt:a}]})}
   if(d.oneoffdel){const id=d.oneoffdel;return mut(st=>{st.cfg.oneoff=(st.cfg.oneoff||[]).filter(x=>x.id!==id)})}
+  if(d.who){spWho=d.who;return route()}
+  if(d.cat){spCat=d.cat;return route()}
+  if(d.spm){spMonth=d.spm;return route()}
+  if(t.id==='spadd'){const a=+$('#spa').value;if(!a)return;const n=$('#spn').value.trim(),id=uid(),mk=mkey(today),dd=pad(today.getDate()),w=spWho,c=spCat;
+    return mut(st=>{st.spend=st.spend||{};const l=st.spend[mk]=st.spend[mk]||[];if(!l.some(x=>x.id===id))l.push({id,d:dd,who:w,cat:c,amt:a,note:n})})}
+  if(d.spdel){const id=d.spdel,mk=d.spmk||mkey(today);if(t.dataset.sure!=='1'){t.dataset.sure='1';t.textContent='ลบ?';return}
+    return mut(st=>{const l=(st.spend||{})[mk];if(l){const i=l.findIndex(x=>x.id===id);if(i>=0)l.splice(i,1)}})}
   if(t.id==='cashs'){const v=$('#cashv').value;if(v==='')return;const dd=ymd(today);return mut(st=>{st.cfg.cash={amt:+v,date:dd}})}
   if(d.paid){const[kind,id]=d.paid.split(':'),mk=mkey(today),pid=uid();
     return mut(st=>{const it=find(st,kind,id);if(!it)return;it.paid={...(it.paid||{}),[mk]:true};
@@ -345,6 +377,7 @@ document.addEventListener('change',e=>{const t=e.target;
     if(kind==='oneoff')return mut(st=>{const o=(st.cfg.oneoff||[]).find(x=>x.id===id);if(o)o.date=nd});
     if(kind==='due')return mut(st=>{const d=st.debts.find(x=>x.id===id);if(d)d.due=nd});}
   if(t.dataset.day)return setIncome(t.dataset.day,t.value);
+  if(t.dataset.f2){const k2=t.dataset.f2,v=k2==='amt'?(+t.value||0):t.value;return mut(st=>{st.cfg.food2={...(st.cfg.food2||{}),[k2]:v}})}
   if(t.dataset.extra){const k=t.dataset.extra,v=+t.value||0;return mut(st=>{st.cfg.extra={...(st.cfg.extra||{}),[k]:v}})}
   if(t.dataset.cfg){const k=t.dataset.cfg,v=+t.value||0;return mut(st=>{st.cfg[k]=v})}});
 addEventListener('hashchange',()=>{editing=null;route()});
