@@ -151,7 +151,7 @@ async function tripToken(){ // reuse the key already set up for the China trip s
   const pw=LSG('cdtrip_pw');if(!pw)return null;try{const tk=await derive(pw,'cdtrip-sync-v1');const f=await readFile('sync-key.json',false);if(!f)return null;const o=await unseal(f.text,tk);return o.token||null}catch(e){return null}}
 
 // ---- maths ----
-const target=d=>d.getDay()===5?S.cfg.fri:S.cfg.wd;
+const target=d=>{const o=(S.cfg.tgtDay||{})[ymd(d)];return o!==undefined&&o!==''?+o:(d.getDay()===5?S.cfg.fri:S.cfg.wd)};
 const foodAt=d=>{const f2=S.cfg.food2;return f2&&f2.from&&d>=parseD(f2.from)?+f2.amt:+S.cfg.food};
 function monthCalc(ref){
   const y=ref.getFullYear(),m=ref.getMonth(),D=new Date(y,m+1,0).getDate(),k=mkey(ref);
