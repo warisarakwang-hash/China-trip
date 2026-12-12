@@ -150,7 +150,7 @@ function monthCalc(ref){
   const inc=S.income[k]||{};let tgt=0,logged=0,loggedTgt=0,proj=0,leftDays=0,leftTgt=0,runDays=0;
   for(let d=1;d<=D;d++){const dt=new Date(y,m,d),t=target(dt),v=inc[pad(d)];tgt+=t;
     if(v!==undefined&&v!==''){logged+=+v;loggedTgt+=t;proj+=+v;if(+v>0)runDays++}else{proj+=t;runDays++;if(dt>=today||k!==mkey(today)){leftDays++;leftTgt+=t}}}
-  const bills=S.bills.reduce((a,b)=>a+(+b.amt||0),0),extra=+((S.cfg.extra||{})[k]||0),pae=(+S.cfg.paeFood||0)*D,fuel=(+S.cfg.fuel||0)*runDays,out=bills+S.cfg.food*D+(+S.cfg.misc)+extra+pae+fuel,outPlan=out-fuel+(+S.cfg.fuel||0)*D;
+  const bills=S.bills.reduce((a,b)=>a+(+b.amt||0),0),extra=+((S.cfg.extra||{})[k]||0)+(S.cfg.oneoff||[]).filter(o=>o.date&&o.date.slice(0,7)===k).reduce((a,o)=>a+(+o.amt||0),0),pae=(+S.cfg.paeFood||0)*D,fuel=(+S.cfg.fuel||0)*runDays,out=bills+S.cfg.food*D+(+S.cfg.misc)+extra+pae+fuel,outPlan=out-fuel+(+S.cfg.fuel||0)*D;
   const needs=S.goals.map(g=>{const rem=Math.max(0,g.target-g.saved),by=parseD(g.by);const ml=(by.getFullYear()-y)*12+(by.getMonth()-m)+1;return{g,rem,need:ml>0?rem/ml:0}});
   const need=needs.reduce((a,b)=>a+b.need,0);
   const plan=S.cfg.salary+tgt-outPlan-need, now_=S.cfg.salary+proj-out-need;
@@ -183,6 +183,7 @@ function cashForecast(){ // day by day from the last cash entry to the end of th
     for(const x of daily){if(x.rem>0){const a=Math.min(+x.d.daily,x.rem);x.rem-=a;x.paid+=a;bal-=a;x.last=new Date(d)}}
     for(const b of S.bills){if(b.day===d.getDate()&&+b.amt>0&&!(b.paid||{})[k]){bal-=+b.amt;events.push({d:new Date(d),t:b.name,a:-b.amt,bal})}}
     for(const db of S.debts){if(db.due&&+db.bal>0&&parseD(db.due).getTime()===d.getTime()){bal-=+db.bal;events.push({d:new Date(d),t:'คืน '+db.name.replace('⚠️ ',''),a:-db.bal,bal})}}
+    for(const o of (S.cfg.oneoff||[])){if(o.date&&parseD(o.date).getTime()===d.getTime()){bal-=+o.amt;events.push({d:new Date(d),t:o.name,a:-o.amt,bal})}}
     if(d.getTime()===pay.getTime()){bal+=+S.cfg.salary;events.push({d:new Date(d),t:'เงินเดือนกวางเข้า',a:+S.cfg.salary,bal})}
     if(bal<low.bal)low={bal,d:new Date(d)}}
   for(const x of daily)if(x.paid)events.push({d:x.last,t:`ผ่อน${x.d.name}วันละ ${B(x.d.daily)} (ครบ ${x.rem<=0?'ถึง '+dshort(x.last):'ยังไม่ครบ'})`,a:-x.paid,bal:null,sum:true});
@@ -195,6 +196,8 @@ function cashCard(){const f=cashForecast(),c=S.cfg.cash||{};
   <div class="sub" style="margin-top:6px">${c.date?'อัปเดตล่าสุด '+esc(c.date):'ใส่ยอดเงินที่มีจริงทุกกี่วันก็ได้ แอปจะคาดการณ์ไปจนถึงสิ้นเดือนที่เงินเดือนเข้า'}</div>
   ${f?`<div class="note ${f.low.bal<0?'bad':'good'}">${f.low.bal<0?`⚠️ เงินจะติดลบประมาณ <b>${dshort(f.low.d)}</b> (ต่ำสุด <b class="num">${B(f.low.bal)}</b>) · ลดค่ากินหรือเลื่อนบิลที่ไม่ด่วน`:`ถึงสิ้นเดือน (${dshort(f.end)}) เงินพอ · ต่ำสุดประมาณ <b class="num">${B(f.low.bal)}</b> วันที่ ${dshort(f.low.d)}`}</div>
   ${f.events.map(e=>`<div class="row"><span>${dshort(e.d)} · ${esc(e.t)}</span><span class="r num ${e.a<0?'':'pos'}">${e.a<0?'−':'+'}${B(Math.abs(e.a))}</span><span class="sub num" style="min-width:6em;text-align:right">${e.bal===null?'รวมทั้งช่วง':'เหลือ '+B(e.bal)}</span></div>`).join('')}
+  <h2 style="font-size:18px">รายจ่ายครั้งเดียว</h2>${(S.cfg.oneoff||[]).slice().sort((a,b)=>a.date.localeCompare(b.date)).map(o=>`<div class="row"><span>${esc(o.date)} · ${esc(o.name)}</span><span class="r num">${B(o.amt)}</span><button data-oneoffdel="${esc(o.id)}" aria-label="ลบ">ลบ</button></div>`).join('')||'<p class="sub">ยังไม่มี</p>'}
+  <div class="form"><label>วันที่<input id="oo_d" type="date"></label><label>รายการ<input id="oo_n" type="text" placeholder="เช่น ค่าหมอแมว"></label><label>บาท<input id="oo_a" type="number" inputmode="numeric"></label><button class="pri" type="button" id="oo_add">เพิ่ม</button></div>
   <p class="sub">คิดจากเป้าวิ่งตามเป้า (หรือยอดที่บันทึกแล้ว) หักค่าน้ำมันเป้วันละ ${B(+S.cfg.fuel||0)} ค่ากินเป้ ${B(+S.cfg.paeFood||0)} และค่ากินกวาง ${B(S.cfg.food)}</p>`:''}</div>`}
 
 const dueTxt=x=>x.diff<0?'เลยมา '+(-x.diff)+' วัน':x.diff===0?'วันนี้':'อีก '+x.diff+' วัน';
@@ -285,6 +288,8 @@ document.addEventListener('click',async e=>{
   if(t.id==='logout'){LSS('ngr_pin',null);location.reload();return}
   if(d.q!==undefined){$('#qv').value=d.q;return setIncome(pad(today.getDate()),d.q)}
   if(t.id==='qs')return setIncome(pad(today.getDate()),$('#qv').value);
+  if(t.id==='oo_add'){const dd=$('#oo_d').value,n=$('#oo_n').value.trim(),a=+$('#oo_a').value;if(!dd||!n||!a)return;const id=uid();return mut(st=>{st.cfg.oneoff=[...(st.cfg.oneoff||[]).filter(x=>x.id!==id),{id,date:dd,name:n,amt:a}]})}
+  if(d.oneoffdel){const id=d.oneoffdel;return mut(st=>{st.cfg.oneoff=(st.cfg.oneoff||[]).filter(x=>x.id!==id)})}
   if(t.id==='cashs'){const v=$('#cashv').value;if(v==='')return;const dd=ymd(today);return mut(st=>{st.cfg.cash={amt:+v,date:dd}})}
   if(d.paid){const[kind,id]=d.paid.split(':'),mk=mkey(today),pid=uid();
     return mut(st=>{const it=find(st,kind,id);if(!it)return;it.paid={...(it.paid||{}),[mk]:true};
