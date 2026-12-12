@@ -199,8 +199,8 @@ function simulate(endDate){ // day-by-day cash plan from the last cash entry
     const items=(ev[ymd(d)]||[]).slice();let inn=inc,out=0;
     for(const x of items){if(x.kind==='salary'){inn+=x.amt;if(!pay&&d>=today)pay=new Date(d)}else out+=x.amt}
     let routine=foodAt(d)+(+S.cfg.paeFood||0)+(inc>0?(+S.cfg.fuel||0):0),dly=0;
-    for(const x of daily)if(x.rem>0){const a=Math.min(+x.d.daily,x.rem);x.rem-=a;dly+=a;routine+=a}
-    bal+=inn-out-routine;const row={d:new Date(d),inc,logged,items,routine,dly,inn,out,bal};days.push(row);if(bal<low.bal)low={bal,d:new Date(d)}}
+    const dl=[];for(const x of daily)if(x.rem>0){const a=Math.min(+x.d.daily,x.rem);x.rem-=a;dly+=a;routine+=a;dl.push({name:x.d.name,amt:a})}
+    bal+=inn-out-routine;const row={d:new Date(d),inc,logged,items,routine,dly,dl,inn,out,bal};days.push(row);if(bal<low.bal)low={bal,d:new Date(d)}}
   return{start,end,days,low,pay,bal};
 }
 function cashForecast(){const sim=simulate();if(!sim)return null;
@@ -262,7 +262,8 @@ V.plan=()=>{const sim=simulate();
   <div class="note ${sim.low.bal<0?'bad':'good'}">${sim.low.bal<0?`ต่ำสุด <b class="num">${B(sim.low.bal)}</b> วันที่ ${dshort(sim.low.d)} · ลองเลื่อนรายการที่ไม่ด่วนไปหลังวันเงินเดือนเข้า`:`ทุกวันเงินพอ · ต่ำสุด <b class="num">${B(sim.low.bal)}</b> วันที่ ${dshort(sim.low.d)}`}</div>
   <label class="sub" style="display:flex;gap:8px;align-items:center;margin:6px 0 12px"><input type="checkbox" id="onlybig" style="width:auto;min-height:0" ${onlyBig?'checked':''}> แสดงเฉพาะวันที่มีรายการจ่าย/รับเงิน</label>
   <div class="plan">${sim.days.filter(r=>!onlyBig||r.items.length||r.bal<0).map(r=>`<div class="pday ${r.bal<0?'neg-day':''}">
-    <div class="ph"><b>${r.d.getDate()} ${TH_M[r.d.getMonth()]} ${TH_D[r.d.getDay()]}</b><span class="sub num">เป้${r.logged?'ได้':'คาด'} +${B(r.inc).slice(1)} · ประจำวัน −${B(r.routine).slice(1)}</span><span class="r num ${r.bal<0?'neg':''}"><b>${B(r.bal)}</b> ${r.bal<0?'🔴':'🟢'}</span></div>
+    <div class="ph"><b>${r.d.getDate()} ${TH_M[r.d.getMonth()]} ${TH_D[r.d.getDay()]}</b><span class="sub num">เป้${r.logged?'ได้':'คาด'} +${B(r.inc).slice(1)} · กิน+น้ำมัน −${B(r.routine-r.dly).slice(1)}</span><span class="r num ${r.bal<0?'neg':''}"><b>${B(r.bal)}</b> ${r.bal<0?'🔴':'🟢'}</span></div>
+    ${(r.dl||[]).map(x=>`<div class="pi"><span>ผ่อน${esc(x.name)}</span><span class="num">−${B(x.amt).slice(1)}</span><span class="sub">ทุกวัน</span></div>`).join('')}
     ${r.items.map(x=>`<div class="pi"><span>${x.kind==='salary'?'💰 ':''}${esc(x.name)}</span><span class="num ${x.kind==='salary'?'pos':''}">${x.kind==='salary'?'+':'−'}${B(x.amt).slice(1)}</span>${x.kind==='salary'?`<input type="date" data-mv="salary:${x.k}" value="${ymd(r.d)}" aria-label="เลื่อนวัน">`:`<input type="date" data-mv="${x.kind}:${esc(x.id)}:${x.k||''}" value="${ymd(r.d)}" aria-label="เลื่อนวัน">`}</div>`).join('')}
   </div>`).join('')}</div>`};
 const CATS=[['food','กิน','🍚'],['fuel','น้ำมัน/เดินทาง','⛽'],['home','ของใช้บ้าน','🧴'],['cat','แมว','🐱'],['health','สุขภาพ','💊'],['fun','เที่ยว/บันเทิง','🎉'],['other','อื่นๆ','📦']];
