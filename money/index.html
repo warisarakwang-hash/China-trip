@@ -219,7 +219,7 @@ function cashCard(){const f=cashForecast(),c=S.cfg.cash||{};
   <div class="sub" style="margin-top:6px">${c.date?'อัปเดตล่าสุด '+esc(c.date):'ใส่ยอดเงินที่มีจริงทุกกี่วันก็ได้ แอปจะคาดการณ์ไปจนถึงสิ้นเดือนที่เงินเดือนเข้า'}</div>
   ${f?`<div class="note ${f.low.bal<0?'bad':'good'}">${f.low.bal<0?`⚠️ เงินจะติดลบประมาณ <b>${dshort(f.low.d)}</b> (ต่ำสุด <b class="num">${B(f.low.bal)}</b>) · ลดค่ากินหรือเลื่อนบิลที่ไม่ด่วน`:`ถึงสิ้นเดือน (${dshort(f.end)}) เงินพอ · ต่ำสุดประมาณ <b class="num">${B(f.low.bal)}</b> วันที่ ${dshort(f.low.d)}`}</div>
   ${f.events.map(e=>`<div class="row"><span>${dshort(e.d)} · ${esc(e.t)}</span><span class="r num ${e.a<0?'':'pos'}">${e.a<0?'−':'+'}${B(Math.abs(e.a))}</span><span class="sub num" style="min-width:6em;text-align:right">${e.bal===null?'รวมทั้งช่วง':'เหลือ '+B(e.bal)}</span></div>`).join('')}
-  <h2 style="font-size:18px">รายจ่ายครั้งเดียว</h2>${(S.cfg.oneoff||[]).slice().sort((a,b)=>a.date.localeCompare(b.date)).map(o=>`<div class="row"><span>${esc(o.date)} · ${esc(o.name)}</span><span class="r num">${B(o.amt)}</span><button data-oneoffdel="${esc(o.id)}" aria-label="ลบ">ลบ</button></div>`).join('')||'<p class="sub">ยังไม่มี</p>'}
+  <h2 style="font-size:18px">รายจ่ายครั้งเดียว</h2>${(S.cfg.oneoff||[]).slice().sort((a,b)=>a.date.localeCompare(b.date)).map(o=>`<div class="row"><span>${esc(o.date)} · ${esc(o.name)}</span><span class="r num">${B(o.amt)}</span>${o.img?`<button data-spimg="${esc(o.img)}" aria-label="ดูหลักฐาน">📎</button>`:`<button data-ooatt="${esc(o.id)}" aria-label="แนบหลักฐาน">📷</button>`}<button data-oneoffdel="${esc(o.id)}" aria-label="ลบ">ลบ</button></div>`).join('')||'<p class="sub">ยังไม่มี</p>'}
   <div class="form"><label>วันที่<input id="oo_d" type="date"></label><label>รายการ<input id="oo_n" type="text" placeholder="เช่น ค่าหมอแมว"></label><label>บาท<input id="oo_a" type="number" inputmode="numeric"></label><button class="pri" type="button" id="oo_add">เพิ่ม</button></div>
   <p class="sub">คิดจากเป้าวิ่งตามเป้า (หรือยอดที่บันทึกแล้ว) หักค่าน้ำมันเป้วันละ ${B(+S.cfg.fuel||0)} ค่ากินเป้ ${B(+S.cfg.paeFood||0)} และค่ากินกวาง ${B(foodAt(today))}${S.cfg.food2?' (ตั้งแต่ '+esc(S.cfg.food2.from)+' วันละ '+B(S.cfg.food2.amt)+')':''}</p>`:''}</div>`}
 
@@ -363,6 +363,7 @@ document.addEventListener('click',async e=>{
   if(d.spimg)return showImg(d.spimg);
   if(d.spimgx){spImg=null;return route()}
   if(d.spatt){spAtt=d.spatt;$('#spf2').click();return}
+  if(d.ooatt){spAtt='oo:'+d.ooatt;let f=$('#spf2');if(!f){f=document.createElement('input');f.type='file';f.accept='image/*';f.id='spf2';f.hidden=true;document.body.appendChild(f)}f.click();return}
   if(t.id==='spadd'){const a=+$('#spa').value;if(!a)return;const n=$('#spn').value.trim(),id=uid(),mk=mkey(today),dd=pad(today.getDate()),w=spWho,c=spCat;let img=null;
     if(spImg){t.disabled=true;try{await upImg(id,spImg);img=id;spImg=null}catch(er){t.disabled=false;setStatus(er.message||er,true);return}}
     return mut(st=>{st.spend=st.spend||{};const l=st.spend[mk]=st.spend[mk]||[];if(!l.some(x=>x.id===id))l.push({id,d:dd,who:w,cat:c,amt:a,note:n,...(img?{img}:{})})})}
@@ -391,7 +392,7 @@ document.addEventListener('submit',async e=>{const f=e.target;if(f.id==='pinf')r
     const n={id:nid,...v};if(kind==='debt'){n.order=nextOrder;n.start=n.bal;n.paid={}}if(kind==='bill')n.paid={};if(kind==='goal'&&!n.by)n.by=ymd(today);a.push(n)})});
 document.addEventListener('change',async e=>{const t=e.target;
   if(t.id==='spf'&&t.files[0]){const a=$('#spa').value,n=$('#spn').value;try{spImg=await shrink(t.files[0])}catch(er){setStatus(er.message,true)}route();$('#spa').value=a;$('#spn').value=n;return}
-  if(t.id==='spf2'&&t.files[0]&&spAtt){const[mk,id]=spAtt.split(':');spAtt=null;try{const data=await shrink(t.files[0]),rid=uid();await upImg(rid,data);return mut(st=>{const x=((st.spend||{})[mk]||[]).find(y=>y.id===id);if(x)x.img=rid})}catch(er){setStatus(er.message||er,true)}return}
+  if(t.id==='spf2'&&t.files[0]&&spAtt){const[mk,id]=spAtt.split(':');spAtt=null;try{const data=await shrink(t.files[0]),rid=uid();await upImg(rid,data);return mut(st=>{if(mk==='oo'){const o=(st.cfg.oneoff||[]).find(y=>y.id===id);if(o)o.img=rid;return}const x=((st.spend||{})[mk]||[]).find(y=>y.id===id);if(x)x.img=rid})}catch(er){setStatus(er.message||er,true)}return}
   if(t.id==='onlybig'){S.ui_big=t.checked;return route()}
   if(t.dataset.mv){const[kind,id,k]=t.dataset.mv.split(':'),nd=t.value;if(!nd)return;
     if(kind==='salary')return mut(st=>{st.cfg.salaryMove={...(st.cfg.salaryMove||{}),[id]:nd}});
