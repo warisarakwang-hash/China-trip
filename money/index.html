@@ -156,7 +156,7 @@ async function tripToken(){ // reuse the key already set up for the China trip s
   const pw=LSG('cdtrip_pw');if(!pw)return null;try{const tk=await derive(pw,'cdtrip-sync-v1');const f=await readFile('sync-key.json',false);if(!f)return null;const o=await unseal(f.text,tk);return o.token||null}catch(e){return null}}
 
 // ---- maths ----
-const target=d=>{const o=(S.cfg.tgtDay||{})[ymd(d)];return o!==undefined&&o!==''?+o:(d.getDay()===5?S.cfg.fri:S.cfg.wd)};
+const target=d=>{const o=(S.cfg.tgtDay||{})[ymd(d)];return o!==undefined&&o!==''?+o:(d.getDay()===0&&+S.cfg.sun?+S.cfg.sun:d.getDay()===5?S.cfg.fri:S.cfg.wd)};
 const foodAt=d=>{const f2=S.cfg.food2;return f2&&f2.from&&d>=parseD(f2.from)?+f2.amt:+S.cfg.food};
 function monthCalc(ref){
   const y=ref.getFullYear(),m=ref.getMonth(),D=new Date(y,m+1,0).getDate(),k=mkey(ref);
@@ -321,7 +321,7 @@ V.bills=()=>{const k=mkey(today);return `<h2 style="margin-top:0">บิลป�
 V.goals=()=>`<h2 style="margin-top:0">เป้าหมายเก็บเงิน</h2><p class="sub">ระบบแบ่งเงินที่ต้องเก็บเท่าๆ กันทุกเดือนจนถึงวันเป้าหมาย และกันไว้ก่อนเอาไปคืนหนี้</p>`+
   S.goals.map(g=>`<div class="row"><span><b>${esc(g.name)}</b><div class="sub">ภายใน ${esc(g.by)}${g.note?' · '+esc(g.note):''}</div></span><span class="r num">${B(g.saved)} / ${B(g.target)}</span><span style="display:flex;gap:6px"><input style="width:110px" type="number" inputmode="numeric" placeholder="บาท" id="g_${esc(g.id)}"><button class="pri" data-save="${g.id}">เก็บ</button><button data-ed="goal:${g.id}">แก้</button></span><div class="bar" style="flex-basis:100%"><i style="width:${Math.min(100,g.saved/g.target*100)}%"></i></div></div>`).join('')+form('goal');
 
-V.settings=()=>{const f=[['salary','เงินเดือนกวาง / เดือน'],['wd','เป้ารายได้เป้ วันธรรมดา'],['fri','เป้ารายได้เป้ วันศุกร์'],['food','ค่ากินกวาง (และของใช้บ้าน) ต่อวัน'],['paeFood','ค่ากินเป้ ต่อวัน'],['fuel','ค่าน้ำมันเป้ ต่อวันที่วิ่ง'],['misc','เผื่อจุกจิก / เดือน']];
+V.settings=()=>{const f=[['salary','เงินเดือนกวาง / เดือน'],['wd','เป้ารายได้เป้ วันธรรมดา (จ.–พฤ., ส.)'],['fri','เป้ารายได้เป้ วันศุกร์'],['sun','เป้ารายได้เป้ วันอาทิตย์ (0 = เท่าวันธรรมดา)'],['food','ค่ากินกวาง (และของใช้บ้าน) ต่อวัน'],['paeFood','ค่ากินเป้ ต่อวัน'],['fuel','ค่าน้ำมันเป้ ต่อวันที่วิ่ง'],['misc','เผื่อจุกจิก / เดือน']];
   return (canWrite?'':`<div class="setup"><b>เปิดซิงก์ (ทำครั้งเดียว โดยกวาง)</b><p class="sub">ต้องเปิดก่อนถึงจะบันทึกได้ เปิดแล้วเป้บันทึกได้เองเลย ไม่ต้องทำอะไร</p>
    <button class="pri" id="tripkey">ใช้กุญแจเดียวกับเว็บทริปจีน</button>
    <p class="sub" style="margin-top:12px">หรือวาง GitHub token (fine-grained · repo china-trip · Contents: Read and write)</p><div class="quick"><input id="tok" type="password" autocomplete="off" placeholder="github_pat_…"><button id="tokb">เปิดซิงก์</button></div><p class="sub" id="syncmsg"></p></div>`)+
