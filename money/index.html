@@ -171,6 +171,27 @@ function dueList(){
   for(const d of S.debts){if(!d.day||d.bal<=0||(d.paid||{})[k])continue;const dd=new Date(today.getFullYear(),today.getMonth(),Math.min(d.day,D));const diff=Math.round((dd-today)/864e5);if(diff<=7)out.push({kind:'debt',it:d,dd,diff})}
   return out.sort((a,b)=>a.diff-b.diff);
 }
+
+function cashForecast(){ // day by day until the next salary day
+  const cash=S.cfg.cash;if(!cash||cash.amt===undefined||cash.amt==='')return null;
+  const start=parseD(cash.date);let bal=+cash.amt;const sd=+S.cfg.salaryDay||27;
+  let end=new Date(start.getFullYear(),start.getMonth(),sd);if(end<=start)end=new Date(start.getFullYear(),start.getMonth()+1,sd);
+  let low={bal,d:start},events=[];
+  for(let d=new Date(start.getFullYear(),start.getMonth(),start.getDate()+1);d<=end;d.setDate(d.getDate()+1)){
+    const k=mkey(d),v=(S.income[k]||{})[pad(d.getDate())];bal+=v!==undefined&&v!==''?+v:target(d);bal-=+S.cfg.food;
+    for(const b of S.bills){if(b.day===d.getDate()&&+b.amt>0&&!(b.paid||{})[k]){bal-=+b.amt;events.push({d:new Date(d),t:b.name,a:-b.amt,bal})}}
+    if(d.getTime()===end.getTime()){bal+=+S.cfg.salary;events.push({d:new Date(d),t:'เงินเดือนกวางเข้า',a:+S.cfg.salary,bal})}
+    if(bal<low.bal)low={bal,d:new Date(d)}}
+  return{start,end,low,events,bal};
+}
+const dshort=d=>d.getDate()+' '+TH_M[d.getMonth()];
+function cashCard(){const f=cashForecast(),c=S.cfg.cash||{};
+  return `<h2>เงินในมือตอนนี้</h2><div class="big"><div class="quick"><input id="cashv" type="number" inputmode="decimal" placeholder="ตอนนี้มีเงินรวมเท่าไหร่" value="${c.amt??''}"><button class="pri" id="cashs">อัปเดต</button></div>
+  <div class="sub" style="margin-top:6px">${c.date?'อัปเดตล่าสุด '+esc(c.date):'ใส่ยอดเงินที่มีจริงทุกกี่วันก็ได้ แอปจะคาดการณ์ว่าพอถึงวันเงินเดือนเข้าไหม'}</div>
+  ${f?`<div class="note ${f.low.bal<0?'bad':'good'}">${f.low.bal<0?`⚠️ เงินจะติดลบประมาณ <b>${dshort(f.low.d)}</b> (ต่ำสุด <b class="num">${B(f.low.bal)}</b>) · ลดค่ากินหรือเลื่อนบิลที่ไม่ด่วน`:`ถึงวันเงินเดือนเข้า (${dshort(f.end)}) เงินพอ · ต่ำสุดประมาณ <b class="num">${B(f.low.bal)}</b> วันที่ ${dshort(f.low.d)}`}</div>
+  ${f.events.map(e=>`<div class="row"><span>${dshort(e.d)} · ${esc(e.t)}</span><span class="r num ${e.a<0?'':'pos'}">${e.a<0?'−':'+'}${B(Math.abs(e.a))}</span><span class="sub num" style="min-width:6em;text-align:right">เหลือ ${B(e.bal)}</span></div>`).join('')}
+  <p class="sub">คิดจากเป้าวิ่งตามเป้า (หรือยอดที่บันทึกแล้ว) และค่ากินวันละ ${B(S.cfg.food)}</p>`:''}</div>`}
+
 const dueTxt=x=>x.diff<0?'เลยมา '+(-x.diff)+' วัน':x.diff===0?'วันนี้':'อีก '+x.diff+' วัน';
 
 // ---- views ----
@@ -195,6 +216,7 @@ V.home=()=>{
     <div class="chips"><button data-q="${target(today)}">ได้ตามเป้า</button><button data-q="1500">1,500</button><button data-q="1800">1,800</button><button data-q="0">หยุด</button></div>
     <div class="sub" style="margin-top:10px">เดือนนี้ได้แล้ว <span class="num">${B(c.logged)}</span> จากเป้า <span class="num">${B(c.loggedTgt)}</span> (วันที่บันทึกแล้ว)</div></div>
   </section>
+  ${cashCard()}
   <h2>ใกล้ถึงวันจ่าย</h2>${due.length?due.map(x=>`<div class="row"><span>${esc(x.it.name)} <span class="tag ${x.diff<=0?'due':''}">${dueTxt(x)}</span></span><span class="r num">${B(x.kind==='bill'?x.it.amt:(x.it.min||0))}</span><button data-paid="${x.kind}:${x.it.id}">จ่ายแล้ว</button></div>`).join(''):'<p class="sub">ไม่มีอะไรต้องจ่ายใน 7 วันนี้</p>'}
   <h2>เก็บเงิน</h2>${S.goals.map(g=>{const n=c.needs.find(x=>x.g===g);return `<div class="row"><span>${esc(g.name)}<div class="sub">ต้องเก็บเดือนนี้ <span class="num">${B(n?n.need:0)}</span> · ภายใน ${esc(g.by)}</div></span><span class="r num">${B(g.saved)} / ${B(g.target)}</span><div class="bar" style="flex-basis:100%"><i style="width:${Math.min(100,g.saved/g.target*100)}%"></i></div></div>`}).join('')||'<p class="sub">ยังไม่มีเป้าหมาย</p>'}
   <h2>เดือนนี้เงินไปไหน</h2>
@@ -257,6 +279,7 @@ document.addEventListener('click',async e=>{
   if(t.id==='logout'){LSS('ngr_pin',null);location.reload();return}
   if(d.q!==undefined){$('#qv').value=d.q;return setIncome(pad(today.getDate()),d.q)}
   if(t.id==='qs')return setIncome(pad(today.getDate()),$('#qv').value);
+  if(t.id==='cashs'){const v=$('#cashv').value;if(v==='')return;const dd=ymd(today);return mut(st=>{st.cfg.cash={amt:+v,date:dd}})}
   if(d.paid){const[kind,id]=d.paid.split(':'),mk=mkey(today),pid=uid();
     return mut(st=>{const it=find(st,kind,id);if(!it)return;it.paid={...(it.paid||{}),[mk]:true};
       if(kind==='debt'&&it.min&&!st.pays.some(p=>p.id===pid)){it.bal=Math.max(0,it.bal-it.min);st.pays.push({id:pid,debt:id,amt:+it.min,date:ymd(today)})}})}
