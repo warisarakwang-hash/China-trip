@@ -158,12 +158,13 @@ async function tripToken(){ // reuse the key already set up for the China trip s
 // ---- maths ----
 const target=d=>{const o=(S.cfg.tgtDay||{})[ymd(d)];return o!==undefined&&o!==''?+o:(d.getDay()===0&&+S.cfg.sun?+S.cfg.sun:d.getDay()===6&&+S.cfg.sat?+S.cfg.sat:d.getDay()===5?S.cfg.fri:S.cfg.wd)};
 const foodAt=d=>{const f2=S.cfg.food2;return f2&&f2.from&&d>=parseD(f2.from)?+f2.amt:+S.cfg.food};
+let ADJ=null; // {r: income ratio for days not yet logged, x: extra spend per day} — used for 'as actually happening' projections
 function monthCalc(ref){
   const y=ref.getFullYear(),m=ref.getMonth(),D=new Date(y,m+1,0).getDate(),k=mkey(ref);
   const inc=S.income[k]||{};let tgt=0,logged=0,loggedTgt=0,proj=0,leftDays=0,leftTgt=0,runDays=0;
-  for(let d=1;d<=D;d++){const dt=new Date(y,m,d),t=target(dt),v=inc[pad(d)];tgt+=t;
+  for(let d=1;d<=D;d++){const dt=new Date(y,m,d),v=inc[pad(d)],t=target(dt)*(ADJ&&(v===undefined||v==='')?ADJ.r:1);tgt+=t;
     if(v!==undefined&&v!==''){logged+=+v;loggedTgt+=t;proj+=+v;if(+v>0)runDays++}else{proj+=t;runDays++;if(dt>=today||k!==mkey(today)){leftDays++;leftTgt+=t}}}
-  const bills=S.bills.reduce((a,b)=>a+(+b.amt||0),0),extra=+((S.cfg.extra||{})[k]||0)+(S.cfg.oneoff||[]).filter(o=>o.date&&!o.goal&&o.date.slice(0,7)===k).reduce((a,o)=>a+(+o.amt||0),0),pae=(+S.cfg.paeFood||0)*D,fuel=(+S.cfg.fuel||0)*runDays,out=bills+foodAt(new Date(y,m,1))*D+(+S.cfg.misc)+extra+pae+fuel,outPlan=out-fuel+(+S.cfg.fuel||0)*D;
+  const bills=S.bills.reduce((a,b)=>a+(+b.amt||0),0),extra=+((S.cfg.extra||{})[k]||0)+(S.cfg.oneoff||[]).filter(o=>o.date&&!o.goal&&o.date.slice(0,7)===k).reduce((a,o)=>a+(+o.amt||0),0),pae=(+S.cfg.paeFood||0)*D,fuel=(+S.cfg.fuel||0)*runDays,out=bills+foodAt(new Date(y,m,1))*D+(+S.cfg.misc)+extra+pae+fuel,outPlan=out-fuel+(+S.cfg.fuel||0)*D+(ADJ?ADJ.x*D:0);
   const needs=S.goals.map(g=>{const rem=Math.max(0,g.target-g.saved),by=parseD(g.by);const ml=(by.getFullYear()-y)*12+(by.getMonth()-m)+1;return{g,rem,need:ml>0?rem/ml:0}});
   const need=needs.reduce((a,b)=>a+b.need,0);
   const plan=S.cfg.salary+tgt-outPlan-need, now_=S.cfg.salary+proj-out-need;
@@ -227,6 +228,22 @@ const dueTxt=x=>x.diff<0?'เลยมา '+(-x.diff)+' วัน':x.diff===0?'�
 
 // ---- views ----
 const V={};
+function actualStats(){ // last 30 days of logged income and spending
+  let inc=0,tg=0,nd=0;for(let i=1;i<=30;i++){const d=new Date(today);d.setDate(d.getDate()-i+1);const v=(S.income[mkey(d)]||{})[pad(d.getDate())];if(v!==undefined&&v!==''&&+v>0&&target(d)>0){inc+=+v;tg+=target(d);nd++}}
+  const days=new Set();let sp=0;for(let i=1;i<=30;i++){const d=new Date(today);d.setDate(d.getDate()-i+1);const l=((S.spend||{})[mkey(d)]||[]).filter(x=>+x.d===d.getDate()&&['food','fuel','home','fun','other'].includes(x.cat));if(l.length){days.add(i);sp+=l.reduce((a,x)=>a+(+x.amt||0),0)}}
+  const sd=days.size,budget=foodAt(today)+(+S.cfg.paeFood||0)+(+S.cfg.fuel||0)+(+S.cfg.misc||0)/30;
+  return{nd,r:tg?inc/tg:1,avgInc:nd?inc/nd:0,avgTgt:nd?tg/nd:0,sd,avgSp:sd?sp/sd:0,x:sd>=5?sp/sd-budget:0,budget}}
+function lastDone(adj){ADJ=adj;try{const po=payoff();if(po.some(d=>d.left>0))return null;return po.reduce((a,d)=>d.done&&(!a||d.done>a)?d.done:a,null)}finally{ADJ=null}}
+function goalCard(){
+  const GOAL=new Date(2027,11,31),a=actualStats();
+  if(a.nd<5)return `<div class="big" style="margin-top:14px"><div class="lab">🎯 เป้าหมาย: หมดหนี้ภายใน ธ.ค. 2570</div><p class="sub">บันทึกรายได้เป้ให้ครบอย่างน้อย 5 วันก่อน แล้วแอปจะคำนวณจากของจริงให้ (ตอนนี้มี ${a.nd} วัน)</p></div>`;
+  const real=lastDone({r:a.r,x:a.x}),ok=real&&real<=GOAL;
+  let lo=0.3,hi=2,need=null;if(!ok){for(let i=0;i<14;i++){const mid=(lo+hi)/2,dd=lastDone({r:mid,x:a.x});if(dd&&dd<=GOAL)hi=mid;else lo=mid}need=hi*a.avgTgt}
+  return `<div class="big" style="margin-top:14px"><div class="lab">🎯 เป้าหมาย: หมดหนี้ภายใน ธ.ค. 2570</div>
+   <div class="row"><span>เป้วิ่งได้จริง เฉลี่ย ${a.nd} วันที่วิ่ง <span class="sub">(ไม่นับวันหยุด)</span></span><span class="r num">${B(a.avgInc)}/วัน <span class="sub">(เป้า ${B(a.avgTgt)})</span></span></div>
+   ${a.sd>=5?`<div class="row"><span>ใช้จ่ายรายวันจริง (กิน น้ำมัน จุกจิก)</span><span class="r num">${B(a.avgSp)}/วัน <span class="sub">(งบ ${B(a.budget)})</span></span></div>`:`<div class="row"><span>ใช้จ่ายรายวันจริง</span><span class="r sub">บันทึกอีก ${5-a.sd} วันถึงจะคิดให้</span></div>`}
+   <div class="note ${ok?'good':'bad'}">${ok?`ถ้าเป็นแบบนี้ต่อไป <b>หมดหนี้ประมาณ ${mname(real)}</b> ✅ ทันเป้าหมาย`:`ถ้าเป็นแบบนี้ต่อไป ${real?`จะหมดหนี้ประมาณ <b>${mname(real)}</b>`:'<b>ยังไม่หมดใน 4 ปี</b>'} ❗ ไม่ทันปี 2570<br>ต้องให้เป้าได้เฉลี่ย <b class="num">${B(need)}/วัน</b> หรือลดค่าใช้จ่าย/เลื่อนทริปในแท็บเก็บเงิน`}</div>
+   <p class="sub">หลังหมดหนี้จะเหลือแค่ค่ารถ (ผ่อนแม่เป้) กับค่าบ้าน · ตั้งแต่ปี 2571 ผ่อนบ้านเองเต็ม ฿14,000/เดือน ไม่ต้องให้แม่ช่วย</p></div>`}
 V.home=()=>{
   const c=monthCalc(today),tk=pad(today.getDate()),tv=(S.income[c.k]||{})[tk];
   const debtTot=S.debts.reduce((a,d)=>a+(+d.bal||0),0),orig=S.debts.reduce((a,d)=>a+(+d.start||+d.bal||0),0);
@@ -247,6 +264,7 @@ V.home=()=>{
     <div class="chips"><button data-q="${target(today)}">ได้ตามเป้า</button><button data-q="1500">1,500</button><button data-q="1800">1,800</button><button data-q="0">หยุด</button></div>
     <div class="sub" style="margin-top:10px">เดือนนี้ได้แล้ว <span class="num">${B(c.logged)}</span> จากเป้า <span class="num">${B(c.loggedTgt)}</span> (วันที่บันทึกแล้ว)</div></div>
   </section>
+  ${goalCard()}
   ${S.debts.filter(x=>+x.daily>0&&+x.bal>0).map(x=>{const done=S.pays.some(p=>p.debt===x.id&&p.date===ymd(today));const left=Math.ceil(x.bal/x.daily);return `<div class="big" style="margin-top:14px"><div class="row" style="border:0;padding:0"><span><b>ผ่อน${esc(x.name)} วันละ ${B(x.daily)}</b><div class="sub">เหลือ <span class="num">${B(x.bal)}</span> · อีกประมาณ ${left} วัน ครบ ${dshort(new Date(today.getFullYear(),today.getMonth(),today.getDate()+left-(done?0:1)))}</div></span>${done?'<span class="tag paid">วันนี้จ่ายแล้ว</span>':`<button class="pri" data-dailypay="${esc(x.id)}">จ่ายวันนี้ ${B(Math.min(x.daily,x.bal))}</button>`}</div></div>`}).join('')}
   ${cashCard()}
   <h2>ใกล้ถึงวันจ่าย</h2>${due.length?due.map(x=>`<div class="row"><span>${esc(x.it.name)} <span class="tag ${x.diff<=0?'due':''}">${dueTxt(x)}</span></span><span class="r num">${B(x.kind==='bill'?x.it.amt:(x.it.min||0))}</span><button data-paid="${x.kind}:${x.it.id}">จ่ายแล้ว</button></div>`).join(''):'<p class="sub">ไม่มีอะไรต้องจ่ายใน 7 วันนี้</p>'}
