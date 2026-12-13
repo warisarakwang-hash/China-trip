@@ -229,7 +229,7 @@ const dueTxt=x=>x.diff<0?'เลยมา '+(-x.diff)+' วัน':x.diff===0?'�
 // ---- views ----
 const V={};
 function actualStats(){ // last 30 days of logged income and spending
-  let inc=0,tg=0,nd=0;for(let i=1;i<=30;i++){const d=new Date(today);d.setDate(d.getDate()-i+1);const v=(S.income[mkey(d)]||{})[pad(d.getDate())];if(v!==undefined&&v!==''&&+v>0&&target(d)>0){inc+=+v;tg+=target(d);nd++}}
+  let inc=0,tg=0,nd=0;const from=S.cfg.statsFrom?parseD(S.cfg.statsFrom):null;for(let i=1;i<=30;i++){const d=new Date(today);d.setDate(d.getDate()-i+1);if(from&&d<from)continue;const v=(S.income[mkey(d)]||{})[pad(d.getDate())];if(v!==undefined&&v!==''&&+v>0&&target(d)>0){inc+=+v;tg+=target(d);nd++}}
   const days=new Set();let sp=0;for(let i=1;i<=30;i++){const d=new Date(today);d.setDate(d.getDate()-i+1);const l=((S.spend||{})[mkey(d)]||[]).filter(x=>+x.d===d.getDate()&&['food','fuel','home','fun','other'].includes(x.cat));if(l.length){days.add(i);sp+=l.reduce((a,x)=>a+(+x.amt||0),0)}}
   const sd=days.size,budget=foodAt(today)+(+S.cfg.paeFood||0)+(+S.cfg.fuel||0)+(+S.cfg.misc||0)/30;
   return{nd,r:tg?inc/tg:1,avgInc:nd?inc/nd:0,avgTgt:nd?tg/nd:0,sd,avgSp:sd?sp/sd:0,x:sd>=5?sp/sd-budget:0,budget}}
