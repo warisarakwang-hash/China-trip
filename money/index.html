@@ -69,7 +69,7 @@ h2{font-size:22px;margin:28px 0 10px;line-height:1.2}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
 .form{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:10px 0;padding:12px;border:1px dashed var(--line);border-radius:12px}
 .form label{font-size:13px;color:var(--mute)}
-.day{display:grid;grid-template-columns:5.5em minmax(0,1fr) 7em 5.5em;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.day{display:grid;grid-template-columns:4.6em minmax(0,1fr) 5.6em 4.8em 40px;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
 .day input{min-height:40px}
 .tag{font-size:12px;padding:2px 8px;border-radius:20px;background:var(--line)}
 .tag.due{background:var(--warn);color:#fff}.tag.paid{background:var(--ok);color:#fff}
@@ -260,7 +260,7 @@ V.home=()=>{
     <div class="bar debt"><i style="width:${orig?Math.min(100,(1-debtTot/orig)*100):0}%"></i></div>
     <div class="row" style="border:0"><span>หนี้คงเหลือ <b class="num">${B(debtTot)}</b></span><span class="r sub">${debtTot<=0?'ปลดหนี้แล้ว 🎉':open?'ยังปิดไม่หมดใน 4 ปี ลองปรับแผน':'ปิดหมดประมาณ '+(last?mname(last):'-')}</span></div></div>
    <div class="big"><div class="lab">รายได้เป้วันนี้ (${['อา','จ','อ','พ','พฤ','ศ','ส'][today.getDay()]}) เป้า <span class="num">${B(target(today))}</span></div>
-    <div class="quick"><input id="qv" type="number" inputmode="numeric" placeholder="วันนี้ได้เท่าไหร่" value="${tv??''}"><button class="pri" id="qs">บันทึก</button></div>
+    <div class="quick" style="grid-template-columns:minmax(0,1fr) auto auto"><input id="qv" type="number" inputmode="numeric" placeholder="วันนี้ได้เท่าไหร่" value="${tv??''}">${incBtn(mkey(today),pad(today.getDate()))}<button class="pri" id="qs">บันทึก</button></div>
     <div class="chips"><button data-q="${target(today)}">ได้ตามเป้า</button><button data-q="1500">1,500</button><button data-q="1800">1,800</button><button data-q="0">หยุด</button></div>
     <div class="sub" style="margin-top:10px">เดือนนี้ได้แล้ว <span class="num">${B(c.logged)}</span> จากเป้า <span class="num">${B(c.loggedTgt)}</span> (วันที่บันทึกแล้ว)</div></div>
   </section>
@@ -320,11 +320,12 @@ V.spend=()=>{const mk=spMonth||mkey(today),[yy,mm]=mk.split('-').map(Number),ref
    <p class="sub">ถ้าเฉลี่ยจริงต่างจากงบมาก แก้งบที่แท็บตั้งค่า แผนรายวันกับแผนปลดหนี้จะปรับตาม</p>
    <h2>รายการทั้งเดือน</h2>${list.slice().sort((a,b)=>+b.d-+a.d).map(x=>`<div class="row"><span>${+x.d} ${TH_M[mm-1]} · ${catName(x.cat)[2]} ${esc(x.who)} · ${esc(catName(x.cat)[1])}${x.note?' · '+esc(x.note):''}</span><span class="r num">${B(x.amt)}</span>${spBtns(x,mk)}<button data-spdel="${esc(x.id)}" data-spmk="${mk}" aria-label="ลบ">ลบ</button></div>`).join('')}`:''}
   <input id="spf2" type="file" accept="image/*" hidden>`};
+const incBtn=(mk,day)=>{const r=((S.incImg||{})[mk]||{})[day];return r?`<button data-spimg="${esc(r)}" aria-label="ดูหลักฐานรายได้">📎</button>`:`<button data-incatt="${mk}:${day}" aria-label="แนบหลักฐานรายได้">📷</button>`};
 V.income=()=>{
   const y=today.getFullYear(),m=today.getMonth(),c=monthCalc(today),inc=S.income[c.k]||{};let h='';
   for(let d=1;d<=c.D;d++){const dt=new Date(y,m,d),t=target(dt),v=inc[pad(d)];const df=v!==undefined&&v!==''?(+v-t):null;
-    h+=`<div class="day"><span class="num">${d} ${TH_M[m]} ${['อา','จ','อ','พ','พฤ','ศ','ส'][dt.getDay()]}</span><span class="sub num">เป้า ${B(t)}</span><input type="number" inputmode="numeric" data-day="${pad(d)}" value="${v??''}" placeholder="-"><span class="num ${df===null?'':df<0?'neg':'pos'}">${df===null?'':(df>0?'+':'')+B(df).replace('฿-','-฿')}</span></div>`}
-  return `<h2 style="margin-top:0">รายได้เป้ ${mname(today)}</h2><p class="sub">ได้แล้ว <b class="num">${B(c.logged)}</b> · ขาด/เกินเป้า <b class="num ${c.gap<0?'neg':'pos'}">${B(c.gap)}</b> · ช่องว่าง = ยังไม่บันทึก (คิดเป็นตามเป้าไว้ก่อน) · ใส่ยอดก่อนหักค่าน้ำมันและค่ากินเป้</p>${h}`;
+    h+=`<div class="day"><span class="num">${d} ${TH_M[m]} ${['อา','จ','อ','พ','พฤ','ศ','ส'][dt.getDay()]}</span><span class="sub num">${B(t)}</span><input type="number" inputmode="numeric" data-day="${pad(d)}" value="${v??''}" placeholder="-"><span class="num ${df===null?'':df<0?'neg':'pos'}">${df===null?'':(df>0?'+':'')+B(df).replace('฿-','-฿')}</span>${incBtn(c.k,pad(d))}</div>`}
+  return `<h2 style="margin-top:0">รายได้เป้ ${mname(today)}</h2><p class="sub">ได้แล้ว <b class="num">${B(c.logged)}</b> · ขาด/เกินเป้า <b class="num ${c.gap<0?'neg':'pos'}">${B(c.gap)}</b> · ช่องว่าง = ยังไม่บันทึก (คิดเป็นตามเป้าไว้ก่อน) · ใส่ยอดก่อนหักค่าน้ำมันและค่ากินเป้ · ตัวเลขสีเทา = เป้าของวันนั้น · กด 📷 แนบรูปหลักฐานรายได้</p>${h}`;
 };
 V.debts=()=>{
   const po=payoff();const ds=[...S.debts].sort((a,b)=>a.order-b.order);
@@ -381,6 +382,7 @@ document.addEventListener('click',async e=>{
   if(d.spimg)return showImg(d.spimg);
   if(d.spimgx){spImg=null;return route()}
   if(d.spatt){spAtt=d.spatt;$('#spf2').click();return}
+  if(d.incatt){spAtt='inc:'+d.incatt;let f=$('#spf2');if(!f){f=document.createElement('input');f.type='file';f.accept='image/*';f.id='spf2';f.hidden=true;document.body.appendChild(f)}f.click();return}
   if(d.ooatt){spAtt='oo:'+d.ooatt;let f=$('#spf2');if(!f){f=document.createElement('input');f.type='file';f.accept='image/*';f.id='spf2';f.hidden=true;document.body.appendChild(f)}f.click();return}
   if(t.id==='spadd'){const a=+$('#spa').value;if(!a)return;const n=$('#spn').value.trim(),id=uid(),mk=mkey(today),dd=pad(today.getDate()),w=spWho,c=spCat;let img=null;
     if(spImg){t.disabled=true;try{await upImg(id,spImg);img=id;spImg=null}catch(er){t.disabled=false;setStatus(er.message||er,true);return}}
@@ -410,6 +412,7 @@ document.addEventListener('submit',async e=>{const f=e.target;if(f.id==='pinf')r
     const n={id:nid,...v};if(kind==='debt'){n.order=nextOrder;n.start=n.bal;n.paid={}}if(kind==='bill')n.paid={};if(kind==='goal'&&!n.by)n.by=ymd(today);a.push(n)})});
 document.addEventListener('change',async e=>{const t=e.target;
   if(t.id==='spf'&&t.files[0]){const a=$('#spa').value,n=$('#spn').value;try{spImg=await shrink(t.files[0])}catch(er){setStatus(er.message,true)}route();$('#spa').value=a;$('#spn').value=n;return}
+  if(t.id==='spf2'&&t.files[0]&&spAtt&&spAtt.startsWith('inc:')){const[,mk,day]=spAtt.split(':'),file=t.files[0];spAtt=null;t.value='';try{const data=await shrink(file),rid=uid();await upImg(rid,data);return mut(st=>{st.incImg=st.incImg||{};(st.incImg[mk]=st.incImg[mk]||{})[day]=rid})}catch(er){setStatus(er.message||er,true)}return}
   if(t.id==='spf2'&&t.files[0]&&spAtt){const[mk,id]=spAtt.split(':');spAtt=null;try{const data=await shrink(t.files[0]),rid=uid();await upImg(rid,data);return mut(st=>{if(mk==='oo'){const o=(st.cfg.oneoff||[]).find(y=>y.id===id);if(o)o.img=rid;return}const x=((st.spend||{})[mk]||[]).find(y=>y.id===id);if(x)x.img=rid})}catch(er){setStatus(er.message||er,true)}return}
   if(t.id==='onlybig'){S.ui_big=t.checked;return route()}
   if(t.dataset.mv){const[kind,id,k]=t.dataset.mv.split(':'),nd=t.value;if(!nd)return;
