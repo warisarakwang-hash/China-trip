@@ -234,6 +234,19 @@ function actualStats(){ // last 30 days of logged income and spending
   const sd=days.size,budget=foodAt(today)+(+S.cfg.paeFood||0)+(+S.cfg.fuel||0)+(+S.cfg.misc||0)/30;
   return{nd,r:tg?inc/tg:1,avgInc:nd?inc/nd:0,avgTgt:nd?tg/nd:0,sd,avgSp:sd?sp/sd:0,x:sd>=5?sp/sd-budget:0,budget}}
 function lastDone(adj){ADJ=adj;try{const po=payoff();if(po.some(d=>d.left>0))return null;return po.reduce((a,d)=>d.done&&(!a||d.done>a)?d.done:a,null)}finally{ADJ=null}}
+function todayCard(){const sim=simulate(new Date(today.getFullYear(),today.getMonth(),today.getDate()+1));if(!sim)return '';
+  const row=sim.days.find(r=>ymd(r.d)===ymd(today));if(!row)return '';
+  const cut=row.items.filter(x=>x.amt<0&&/ลดค่ากิน/.test(x.name)).reduce((a,x)=>a-x.amt,0);
+  const pays=row.items.filter(x=>x.kind!=='salary'&&x.amt>0),ins=row.items.filter(x=>x.kind==='salary'||(x.amt<0&&!/ลดค่ากิน/.test(x.name)));
+  const sp=((S.spend||{})[mkey(today)]||[]).filter(x=>+x.d===today.getDate()),used=(w,c)=>sp.filter(x=>x.who===w&&x.cat===c).reduce((a,x)=>a+(+x.amt||0),0);
+  const bud=[['กินกวาง',foodAt(today)-cut,used('กวาง','food')],['กินเป้',+S.cfg.paeFood||0,used('เป้','food')],['น้ำมันเป้',row.inc>0?+S.cfg.fuel||0:0,used('เป้','fuel')]];
+  const paidDaily=S.pays.some(p=>p.date===ymd(today));
+  return `<div class="big" style="margin-top:14px"><div class="lab">📅 วันนี้ (${dshort(today)}) ต้องจ่าย</div>
+   ${pays.length||row.dl.length?pays.map(x=>`<div class="row"><span>${esc(x.name)}</span><span class="r num neg">${B(x.amt)}</span></div>`).join('')+row.dl.map(x=>`<div class="row"><span>${esc(x.name)} (รายวัน)${paidDaily?' ✓':''}</span><span class="r num neg">${B(x.amt)}</span></div>`).join(''):'<p class="sub">วันนี้ไม่มีบิลหรือหนี้ครบกำหนด 🎉</p>'}
+   ${ins.map(x=>`<div class="row"><span>${esc(x.name)}</span><span class="r num pos">+${B(Math.abs(x.amt))}</span></div>`).join('')}
+   <div class="lab" style="margin-top:10px">🍚 งบใช้วันนี้</div>
+   ${bud.map(([n,b,u])=>`<div class="row"><span>${n} <span class="sub">งบ ${B(b)}${u?` · ใช้แล้ว ${B(u)}`:''}</span></span><span class="r num ${b-u<0?'neg':'pos'}">${b-u<0?'เกิน '+B(u-b):'เหลือ '+B(b-u)}</span></div>`).join('')}
+   <p class="sub">สิ้นวันตามแผนเหลือประมาณ <b class="num">${B(row.bal)}</b>${row.bal<0?' ❗ไม่พอ':''}</p></div>`}
 function goalCard(){
   const GOAL=new Date(2027,11,31),a=actualStats();
   if(a.nd<5)return `<div class="big" style="margin-top:14px"><div class="lab">🎯 เป้าหมาย: หมดหนี้ภายใน ธ.ค. 2570</div><p class="sub">บันทึกรายได้เป้ให้ครบอย่างน้อย 5 วันก่อน แล้วแอปจะคำนวณจากของจริงให้ (ตอนนี้มี ${a.nd} วัน)</p></div>`;
@@ -264,6 +277,7 @@ V.home=()=>{
     <div class="chips"><button data-q="${target(today)}">ได้ตามเป้า</button><button data-q="1500">1,500</button><button data-q="1800">1,800</button><button data-q="0">หยุด</button></div>
     <div class="sub" style="margin-top:10px">เดือนนี้ได้แล้ว <span class="num">${B(c.logged)}</span> จากเป้า <span class="num">${B(c.loggedTgt)}</span> (วันที่บันทึกแล้ว)</div></div>
   </section>
+  ${todayCard()}
   ${goalCard()}
   ${S.debts.filter(x=>+x.daily>0&&+x.bal>0).map(x=>{const done=S.pays.some(p=>p.debt===x.id&&p.date===ymd(today));const left=Math.ceil(x.bal/x.daily);return `<div class="big" style="margin-top:14px"><div class="row" style="border:0;padding:0"><span><b>ผ่อน${esc(x.name)} วันละ ${B(x.daily)}</b><div class="sub">เหลือ <span class="num">${B(x.bal)}</span> · อีกประมาณ ${left} วัน ครบ ${dshort(new Date(today.getFullYear(),today.getMonth(),today.getDate()+left-(done?0:1)))}</div></span>${done?'<span class="tag paid">วันนี้จ่ายแล้ว</span>':`<button class="pri" data-dailypay="${esc(x.id)}">จ่ายวันนี้ ${B(Math.min(x.daily,x.bal))}</button>`}</div></div>`}).join('')}
   ${cashCard()}
