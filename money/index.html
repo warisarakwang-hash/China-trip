@@ -214,6 +214,38 @@ function cashForecast(){const sim=simulate();if(!sim)return null;
   let low={bal:+S.cfg.cash.amt,d:sim.start};for(const r of ds)if(r.bal<low.bal)low={bal:r.bal,d:r.d};
   const events=[];for(const r of ds)for(const x of r.items)events.push({d:r.d,t:x.name,a:x.kind==='salary'?x.amt:-x.amt,bal:r.bal});
   return{start:sim.start,end,pay,low,events,bal:ds.length?ds[ds.length-1].bal:+S.cfg.cash.amt}}
+
+function checkCalc(incToday){const c=S.cfg.cash;if(!c||c.amt===undefined||c.amt==='')return null;
+  const a=parseD(c.date),T=ymd(today),aK=c.date;const rows=[['เงินคงเหลือ ณ '+c.date+' (ยอดล่าสุดที่บันทึก)',+c.amt]];let exp=+c.amt;const todo=[];
+  const inR=k=>k>aK&&k<=T;
+  let inc=0,sp=0;for(let d=new Date(a.getFullYear(),a.getMonth(),a.getDate()+1);d<=today;d.setDate(d.getDate()+1)){const k=mkey(d),dd=pad(d.getDate());
+    let v=(S.income[k]||{})[dd];if(ymd(d)===T&&incToday!==undefined&&incToday!=='')v=incToday;if(v!==undefined&&v!=='')inc+=+v;
+    for(const x of((S.spend||{})[k]||[]))if(x.d===dd)sp+=+x.amt}
+  rows.push(['+ รายได้เป้ (Bolt)',inc]);rows.push(['− รายจ่ายที่บันทึก',-sp]);exp+=inc-sp;
+  let pd=0;for(const p of S.pays||[])if(inR(p.date))pd+=+p.amt;if(pd){rows.push(['− จ่ายหนี้ (กดจ่ายในแอป)',-pd]);exp-=pd}
+  let oo=0;for(const o of(S.cfg.oneoff||[])){if(!o.date||!inR(o.date))continue;if(o.done||o.date<T)oo+=+o.amt;else todo.push([o.name,+o.amt,o.id])}
+  if(oo){rows.push([oo>0?'− รายการพิเศษ (จ่ายแล้ว)':'+ รายการพิเศษ (รับแล้ว)',-oo]);exp-=oo}
+  let bl=0;for(let mm=new Date(a.getFullYear(),a.getMonth(),1);mm<=today;mm=new Date(mm.getFullYear(),mm.getMonth()+1,1)){const k=mkey(mm);
+    for(const b of S.bills){if(!(+b.amt>0)||!b.day)continue;const bd=ymd(billDate(b,mm.getFullYear(),mm.getMonth()));if(!inR(bd))continue;if((b.paid||{})[k])bl+=+b.amt;else if(bd===T)todo.push([b.name,+b.amt])}
+    const sd=+S.cfg.salaryDay||27,smv=(S.cfg.salaryMove||{})[k],sdt=ymd(smv?parseD(smv):new Date(mm.getFullYear(),mm.getMonth(),Math.min(sd,new Date(mm.getFullYear(),mm.getMonth()+1,0).getDate())));
+    if(inR(sdt)){rows.push(['+ เงินเดือนกวาง',+S.cfg.salary]);exp+=+S.cfg.salary}}
+  if(bl){rows.push(['− บิลที่กดจ่ายแล้ว',-bl]);exp-=bl}
+  for(const d of S.debts)if(+d.daily>0&&+d.bal>0&&!(S.pays||[]).some(p=>p.debt===d.id&&p.date===T))todo.push(['ผ่อน'+d.name+' วันนี้',Math.min(+d.daily,+d.bal)]);
+  return{rows,exp,todo}}
+function checkCard(){const L=(S.checks||[]).slice(-5).reverse(),c=S.cfg.cash||{};
+  if(c.amt===undefined||c.amt==='')return '';
+  const tv=(S.income[mkey(today)]||{})[pad(today.getDate())];
+  return `<h2>🔍 เช็กเงินประจำวัน</h2><div class="big"><p class="sub" style="margin-top:0">ใส่เงินที่มีจริงตอนนี้ แอปจะเทียบกับที่บันทึกไว้ว่าเงินตรงหรือขาด</p>
+   <div class="quick" style="grid-template-columns:1fr"><input id="ckbank" type="number" inputmode="decimal" placeholder="เงินในบัญชีกวาง">
+   <input id="ckpae" type="number" inputmode="decimal" placeholder="เงินสดที่เป้ถือ">
+   <input id="ckinc" type="number" inputmode="decimal" placeholder="รายได้ Bolt วันนี้ (ยอด 'รายได้ของคุณ')" value="${tv??''}">
+   <button class="pri" id="cks">เช็ก</button></div><div id="ckout"></div>
+   ${L.length?`<div class="sub" style="margin-top:10px"><b>เช็กล่าสุด</b>${L.map(x=>`<div class="row"><span>${esc(x.at)}</span><span class="r num">มี ${B(x.total)} / ควรมี ${B(x.exp)}</span><span class="r num" style="color:${x.diff< -100?'var(--warn)':'inherit'}">${x.diff>=0?'+':''}${Math.round(x.diff).toLocaleString('th-TH')}</span></div>`).join('')}</div>`:''}</div>`}
+function checkShow(r,total){const diff=total-r.exp,ok=Math.abs(diff)<=100;
+  return `<div class="note ${diff< -100?'bad':'good'}" style="margin-top:10px">${ok?'✓ เงินตรงกับที่บันทึก':diff<0?`⚠️ <b>เงินขาด ${B(-diff)}</b> · มีรายจ่ายที่ยังไม่ได้บันทึก หรือเงินหาย ลองไล่ดูสลิป/เงินสดอีกที`:`เงินเกิน ${B(diff)} · อาจเป็นเงินสดค่าโดยสารที่ Bolt ยังไม่หักค่าคอม (เช็กกระเป๋า Bolt ว่าติดลบไหม) หรือมีรายรับที่ยังไม่บันทึก`}</div>
+  <div style="margin-top:8px">${r.rows.map(([n,a])=>`<div class="row"><span>${esc(n)}</span><span class="r num">${a<0?'−'+B(-a):B(a)}</span></div>`).join('')}
+  <div class="row"><span><b>ควรมี</b></span><span class="r num"><b>${r.exp<0?'−'+B(-r.exp):B(r.exp)}</b></span></div><div class="row"><span><b>มีจริง</b></span><span class="r num"><b>${B(total)}</b></span></div></div>
+  ${r.todo.length?`<p class="sub" style="margin-bottom:4px"><b>วันนี้ยังไม่ได้หัก</b> ถ้าจ่ายไปแล้ว กด "จ่ายแล้ว" แล้วกดเช็กอีกรอบ (ไม่งั้นเงินจะดูเหมือนขาดเท่ายอดนี้)</p>${r.todo.map(([n,a,id])=>`<div class="row"><span>${esc(n)}</span><span class="r num">${B(a)}</span>${id?`<button class="btn" data-oodone="${esc(id)}">จ่ายแล้ว</button>`:''}</div>`).join('')}`:''}`}
 const dshort=d=>d.getDate()+' '+TH_M[d.getMonth()];
 function cashCard(){const f=cashForecast(),c=S.cfg.cash||{};
   return `<h2>เงินในมือตอนนี้</h2><div class="big"><div class="quick"><input id="cashv" type="number" inputmode="decimal" placeholder="ตอนนี้มีเงินรวมเท่าไหร่" value="${c.amt??''}"><button class="pri" id="cashs">อัปเดต</button></div>
@@ -281,6 +313,7 @@ V.home=()=>{
   ${goalCard()}
   ${S.debts.filter(x=>+x.daily>0&&+x.bal>0).map(x=>{const done=S.pays.some(p=>p.debt===x.id&&p.date===ymd(today));const left=Math.ceil(x.bal/x.daily);return `<div class="big" style="margin-top:14px"><div class="row" style="border:0;padding:0"><span><b>ผ่อน${esc(x.name)} วันละ ${B(x.daily)}</b><div class="sub">เหลือ <span class="num">${B(x.bal)}</span> · อีกประมาณ ${left} วัน ครบ ${dshort(new Date(today.getFullYear(),today.getMonth(),today.getDate()+left-(done?0:1)))}</div></span>${done?'<span class="tag paid">วันนี้จ่ายแล้ว</span>':`<button class="pri" data-dailypay="${esc(x.id)}">จ่ายวันนี้ ${B(Math.min(x.daily,x.bal))}</button>`}</div></div>`}).join('')}
   ${cashCard()}
+  ${checkCard()}
   <h2>ใกล้ถึงวันจ่าย</h2>${due.length?due.map(x=>`<div class="row"><span>${esc(x.it.name)} <span class="tag ${x.diff<=0?'due':''}">${dueTxt(x)}</span></span><span class="r num">${B(x.kind==='bill'?x.it.amt:(x.it.min||0))}</span><button data-paid="${x.kind}:${x.it.id}">จ่ายแล้ว</button></div>`).join(''):'<p class="sub">ไม่มีอะไรต้องจ่ายใน 7 วันนี้</p>'}
   <h2>เก็บเงิน</h2>${S.goals.map(g=>{const n=c.needs.find(x=>x.g===g);return `<div class="row"><span>${esc(g.name)}<div class="sub">ต้องเก็บเดือนนี้ <span class="num">${B(n?n.need:0)}</span> · ภายใน ${esc(g.by)}</div></span><span class="r num">${B(g.saved)} / ${B(g.target)}</span><div class="bar" style="flex-basis:100%"><i style="width:${Math.min(100,g.saved/g.target*100)}%"></i></div></div>`}).join('')||'<p class="sub">ยังไม่มีเป้าหมาย</p>'}
   <h2>เดือนนี้เงินไปไหน</h2>
@@ -410,6 +443,11 @@ document.addEventListener('click',async e=>{
   if(d.spdel){const id=d.spdel,mk=d.spmk||mkey(today);if(t.dataset.sure!=='1'){t.dataset.sure='1';t.textContent='ลบ?';return}
     return mut(st=>{const l=(st.spend||{})[mk];if(l){const i=l.findIndex(x=>x.id===id);if(i>=0)l.splice(i,1)}})}
   if(d.dailypay){const id=d.dailypay,pid=uid(),dd=ymd(today);return mut(st=>{if(st.pays.some(p=>p.id===pid))return;const x=st.debts.find(y=>y.id===id);if(!x)return;const a=Math.min(+x.daily,+x.bal);x.bal=Math.max(0,+x.bal-a);st.pays.push({id:pid,debt:id,amt:a,date:dd})})}
+  if(d.oodone){const id=d.oodone;t.disabled=true;t.textContent='✓';return mut(st=>{const o=(st.cfg.oneoff||[]).find(x=>x.id===id);if(o)o.done=true})}
+  if(t.id==='cks'){const bk=$('#ckbank').value,pe=$('#ckpae').value,ic=$('#ckinc').value;if(bk===''&&pe==='')return;const total=(+bk||0)+(+pe||0);
+    const r=checkCalc(ic===''?undefined:+ic);if(!r)return;const out=checkShow(r,total),at=ymd(today)+' '+pad(new Date().getHours())+':'+pad(new Date().getMinutes()),mk=mkey(today),dd=pad(today.getDate());
+    mut(st=>{if(ic!==''){st.income[mk]=st.income[mk]||{};st.income[mk][dd]=+ic}st.checks=(st.checks||[]).slice(-29);st.checks.push({at,bank:+bk||0,pae:+pe||0,total,exp:Math.round(r.exp*100)/100,diff:Math.round((total-r.exp)*100)/100})});
+    const o=$('#ckout');if(o)o.innerHTML=out;return}
   if(t.id==='cashs'){const v=$('#cashv').value;if(v==='')return;const dd=ymd(today);return mut(st=>{st.cfg.cash={amt:+v,date:dd}})}
   if(d.paid){const[kind,id]=d.paid.split(':'),mk=mkey(today),pid=uid();
     return mut(st=>{const it=find(st,kind,id);if(!it)return;it.paid={...(it.paid||{}),[mk]:true};
