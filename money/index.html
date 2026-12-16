@@ -236,9 +236,9 @@ function checkCard(){const L=(S.checks||[]).slice(-5).reverse(),c=S.cfg.cash||{}
   if(c.amt===undefined||c.amt==='')return '';
   const tv=(S.income[mkey(today)]||{})[pad(today.getDate())];
   return `<h2>🔍 เช็กเงินประจำวัน</h2><div class="big"><p class="sub" style="margin-top:0">ใส่เงินที่มีจริงตอนนี้ แอปจะเทียบกับที่บันทึกไว้ว่าเงินตรงหรือขาด</p>
-   <div class="quick" style="grid-template-columns:1fr"><input id="ckbank" type="number" inputmode="decimal" placeholder="เงินในบัญชีกวาง">
-   <input id="ckpae" type="number" inputmode="decimal" placeholder="เงินสดที่เป้ถือ">
-   <input id="ckinc" type="number" inputmode="decimal" placeholder="รายได้ Bolt วันนี้ (ยอด 'รายได้ของคุณ')" value="${tv??''}">
+   <div class="quick" style="grid-template-columns:1fr"><input id="ckbank" type="number" inputmode="decimal" step="any" placeholder="เงินในบัญชีกวาง">
+   <input id="ckpae" type="number" inputmode="decimal" step="any" placeholder="เงินสดที่เป้ถือ">
+   <input id="ckinc" type="number" inputmode="decimal" step="any" placeholder="รายได้ Bolt วันนี้ (ยอด 'รายได้ของคุณ')" value="${tv??''}">
    <button class="pri" id="cks">เช็ก</button></div><div id="ckout"></div>
    ${L.length?`<div class="sub" style="margin-top:10px"><b>เช็กล่าสุด</b>${L.map(x=>`<div class="row"><span>${esc(x.at)}</span><span class="r num">มี ${B(x.total)} / ควรมี ${B(x.exp)}</span><span class="r num" style="color:${x.diff< -100?'var(--warn)':'inherit'}">${x.diff>=0?'+':''}${Math.round(x.diff).toLocaleString('th-TH')}</span></div>`).join('')}</div>`:''}</div>`}
 function checkShow(r,total){const diff=total-r.exp,ok=Math.abs(diff)<=100;
@@ -248,12 +248,12 @@ function checkShow(r,total){const diff=total-r.exp,ok=Math.abs(diff)<=100;
   ${r.todo.length?`<p class="sub" style="margin-bottom:4px"><b>วันนี้ยังไม่ได้หัก</b> ถ้าจ่ายไปแล้ว กด "จ่ายแล้ว" แล้วกดเช็กอีกรอบ (ไม่งั้นเงินจะดูเหมือนขาดเท่ายอดนี้)</p>${r.todo.map(([n,a,id])=>`<div class="row"><span>${esc(n)}</span><span class="r num">${B(a)}</span>${id?`<button class="btn" data-oodone="${esc(id)}">จ่ายแล้ว</button>`:''}</div>`).join('')}`:''}`}
 const dshort=d=>d.getDate()+' '+TH_M[d.getMonth()];
 function cashCard(){const f=cashForecast(),c=S.cfg.cash||{};
-  return `<h2>เงินในมือตอนนี้</h2><div class="big"><div class="quick"><input id="cashv" type="number" inputmode="decimal" placeholder="ตอนนี้มีเงินรวมเท่าไหร่" value="${c.amt??''}"><button class="pri" id="cashs">อัปเดต</button></div>
+  return `<h2>เงินในมือตอนนี้</h2><div class="big"><div class="quick"><input id="cashv" type="number" inputmode="decimal" step="any" placeholder="ตอนนี้มีเงินรวมเท่าไหร่" value="${c.amt??''}"><button class="pri" id="cashs">อัปเดต</button></div>
   <div class="sub" style="margin-top:6px">${c.date?'อัปเดตล่าสุด '+esc(c.date):'ใส่ยอดเงินที่มีจริงทุกกี่วันก็ได้ แอปจะคาดการณ์ไปจนถึงสิ้นเดือนที่เงินเดือนเข้า'}</div>
   ${f?`<div class="note ${f.low.bal<0?'bad':'good'}">${f.low.bal<0?`⚠️ เงินจะติดลบประมาณ <b>${dshort(f.low.d)}</b> (ต่ำสุด <b class="num">${B(f.low.bal)}</b>) · ลดค่ากินหรือเลื่อนบิลที่ไม่ด่วน`:`ถึงสิ้นเดือน (${dshort(f.end)}) เงินพอ · ต่ำสุดประมาณ <b class="num">${B(f.low.bal)}</b> วันที่ ${dshort(f.low.d)}`}</div>
   ${f.events.map(e=>`<div class="row"><span>${dshort(e.d)} · ${esc(e.t)}</span><span class="r num ${e.a<0?'':'pos'}">${e.a<0?'−':'+'}${B(Math.abs(e.a))}</span><span class="sub num" style="min-width:6em;text-align:right">${e.bal===null?'รวมทั้งช่วง':'เหลือ '+B(e.bal)}</span></div>`).join('')}
   <h2 style="font-size:18px">รายจ่ายครั้งเดียว</h2>${(S.cfg.oneoff||[]).slice().sort((a,b)=>a.date.localeCompare(b.date)).map(o=>`<div class="row"><span>${esc(o.date)} · ${esc(o.name)}</span><span class="r num">${B(o.amt)}</span>${o.img?`<button data-spimg="${esc(o.img)}" aria-label="ดูหลักฐาน">📎</button>`:`<button data-ooatt="${esc(o.id)}" aria-label="แนบหลักฐาน">📷</button>`}<button data-oneoffdel="${esc(o.id)}" aria-label="ลบ">ลบ</button></div>`).join('')||'<p class="sub">ยังไม่มี</p>'}
-  <div class="form"><label>วันที่<input id="oo_d" type="date"></label><label>รายการ<input id="oo_n" type="text" placeholder="เช่น ค่าหมอแมว"></label><label>บาท<input id="oo_a" type="number" inputmode="numeric"></label><button class="pri" type="button" id="oo_add">เพิ่ม</button></div>
+  <div class="form"><label>วันที่<input id="oo_d" type="date"></label><label>รายการ<input id="oo_n" type="text" placeholder="เช่น ค่าหมอแมว"></label><label>บาท<input id="oo_a" type="number" inputmode="decimal" step="any"></label><button class="pri" type="button" id="oo_add">เพิ่ม</button></div>
   <p class="sub">คิดจากเป้าวิ่งตามเป้า (หรือยอดที่บันทึกแล้ว) หักค่าน้ำมันเป้วันละ ${B(+S.cfg.fuel||0)} ค่ากินเป้ ${B(+S.cfg.paeFood||0)} และค่ากินกวาง ${B(foodAt(today))}${S.cfg.food2?' (ตั้งแต่ '+esc(S.cfg.food2.from)+' วันละ '+B(S.cfg.food2.amt)+')':''}</p>`:''}</div>`}
 
 const dueTxt=x=>x.diff<0?'เลยมา '+(-x.diff)+' วัน':x.diff===0?'วันนี้':'อีก '+x.diff+' วัน';
@@ -305,7 +305,7 @@ V.home=()=>{
     <div class="bar debt"><i style="width:${orig?Math.min(100,(1-debtTot/orig)*100):0}%"></i></div>
     <div class="row" style="border:0"><span>หนี้คงเหลือ <b class="num">${B(debtTot)}</b></span><span class="r sub">${debtTot<=0?'ปลดหนี้แล้ว 🎉':open?'ยังปิดไม่หมดใน 4 ปี ลองปรับแผน':'ปิดหมดประมาณ '+(last?mname(last):'-')}</span></div></div>
    <div class="big"><div class="lab">รายได้เป้วันนี้ (${['อา','จ','อ','พ','พฤ','ศ','ส'][today.getDay()]}) เป้า <span class="num">${B(target(today))}</span></div>
-    <div class="quick" style="grid-template-columns:minmax(0,1fr) auto auto"><input id="qv" type="number" inputmode="numeric" placeholder="วันนี้ได้เท่าไหร่" value="${tv??''}">${incBtn(mkey(today),pad(today.getDate()))}<button class="pri" id="qs">บันทึก</button></div>${incWarn(mkey(today),pad(today.getDate()),tv)}
+    <div class="quick" style="grid-template-columns:minmax(0,1fr) auto auto"><input id="qv" type="number" inputmode="decimal" step="any" placeholder="วันนี้ได้เท่าไหร่" value="${tv??''}">${incBtn(mkey(today),pad(today.getDate()))}<button class="pri" id="qs">บันทึก</button></div>${incWarn(mkey(today),pad(today.getDate()),tv)}
     <div class="chips"><button data-q="${target(today)}">ได้ตามเป้า</button><button data-q="1500">1,500</button><button data-q="1800">1,800</button><button data-q="0">หยุด</button></div>
     <div class="sub" style="margin-top:10px">เดือนนี้ได้แล้ว <span class="num">${B(c.logged)}</span> จากเป้า <span class="num">${B(c.loggedTgt)}</span> (วันที่บันทึกแล้ว)</div></div>
   </section>
@@ -321,7 +321,7 @@ V.home=()=>{
   <div class="row"><span>บิลประจำ</span><span class="r num">−${B(c.bills)}</span></div>
   <div class="row"><span>ค่ากิน (${c.D} วัน) + เผื่อจุกจิก</span><span class="r num">−${B(foodAt(today)*c.D+(+S.cfg.misc))}</span></div>
   <div class="row"><span>ค่าน้ำมัน + ค่ากินเป้</span><span class="r num">−${B(c.pae+c.fuel)}</span></div>
-  <div class="row"><span>รายจ่ายพิเศษเดือนนี้<div class="sub">เช่น ค่าหมอ ซ่อมรถ ของขวัญ</div></span><span class="r"><input style="width:130px;text-align:right" type="number" inputmode="numeric" data-extra="${c.k}" value="${c.extra||''}" placeholder="0"></span></div>
+  <div class="row"><span>รายจ่ายพิเศษเดือนนี้<div class="sub">เช่น ค่าหมอ ซ่อมรถ ของขวัญ</div></span><span class="r"><input style="width:130px;text-align:right" type="number" inputmode="decimal" step="any" data-extra="${c.k}" value="${c.extra||''}" placeholder="0"></span></div>
   <div class="row"><span>เก็บเงินตามเป้าหมาย</span><span class="r num">−${B(c.need)}</span></div>
   <div class="row"><b>เหลือคืนหนี้</b><b class="r num">${B(c.debt)}</b></div>`;
 };
@@ -357,7 +357,7 @@ V.spend=()=>{const mk=spMonth||mkey(today),[yy,mm]=mk.split('-').map(Number),ref
   ${isNow?`<div class="big"><div class="lab">วันนี้ ${today.getDate()} ${TH_M[today.getMonth()]} ใช้ไปแล้ว <b class="num">${B(tday.reduce((a,x)=>a+ +x.amt,0))}</b></div>
    <div class="chips" role="group" aria-label="ใคร">${['กวาง','เป้'].map(w=>`<button data-who="${w}" class="${spWho===w?'pri':''}">${w}</button>`).join('')}</div>
    <div class="chips" role="group" aria-label="หมวด">${CATS.map(c=>`<button data-cat="${c[0]}" class="${spCat===c[0]?'pri':''}">${c[2]} ${c[1]}</button>`).join('')}</div>
-   <div class="quick" style="grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto"><input id="spa" type="number" inputmode="decimal" placeholder="บาท"><input id="spn" type="text" placeholder="โน้ต (ถ้ามี)"><button class="pri" id="spadd">เพิ่ม</button></div>
+   <div class="quick" style="grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto"><input id="spa" type="number" inputmode="decimal" step="any" placeholder="บาท"><input id="spn" type="text" placeholder="โน้ต (ถ้ามี)"><button class="pri" id="spadd">เพิ่ม</button></div>
    <div class="row" style="border:0"><label class="btn" style="cursor:pointer">📷 แนบหลักฐาน (สลิป/ใบเสร็จ)<input id="spf" type="file" accept="image/*" hidden></label>${spImg?`<img class="thumb" src="${spImg}" alt="รูปที่แนบ"><button data-spimgx="1">เอารูปออก</button>`:''}</div>
    ${tday.map(x=>`<div class="row"><span>${catName(x.cat)[2]} ${esc(x.who)} · ${esc(catName(x.cat)[1])}${x.note?' · '+esc(x.note):''}</span><span class="r num">${B(x.amt)}</span>${spBtns(x,mk)}<button data-spdel="${esc(x.id)}" aria-label="ลบ">ลบ</button></div>`).join('')}</div>`:''}
   <div class="chips" style="margin-top:18px"><button data-spm="${mkey(prev)}">‹ ${mname(prev)}</button><b style="align-self:center;padding:0 8px">${mname(ref)}</b>${next<=today?`<button data-spm="${mkey(next)}">${mname(next)} ›</button>`:''}</div>
@@ -377,28 +377,28 @@ const incBtn=(mk,day)=>{const r=((S.incImg||{})[mk]||{})[day];return r?`<button 
 V.income=()=>{
   const y=today.getFullYear(),m=today.getMonth(),c=monthCalc(today),inc=S.income[c.k]||{};let h='';const warns=[];
   for(let d=1;d<=c.D;d++){const dt=new Date(y,m,d),t=target(dt),v=inc[pad(d)];const df=v!==undefined&&v!==''?(+v-t):null,ck=incCheck(c.k,pad(d),v);if(ck&&!ck.ok)warns.push({d,v,ns:ck.ns});
-    h+=`<div class="day"><span class="num">${d} ${TH_M[m]} ${['อา','จ','อ','พ','พฤ','ศ','ส'][dt.getDay()]}</span><span class="sub num">${B(t)}</span><input type="number" inputmode="numeric" data-day="${pad(d)}" value="${v??''}" placeholder="-"><span class="num ${df===null?'':df<0?'neg':'pos'}">${ck&&!ck.ok?'⚠️':ck&&ck.ok?'✓':''}${df===null?'':(df>0?'+':'')+B(df).replace('฿-','-฿')}</span>${incBtn(c.k,pad(d))}</div>`}
+    h+=`<div class="day"><span class="num">${d} ${TH_M[m]} ${['อา','จ','อ','พ','พฤ','ศ','ส'][dt.getDay()]}</span><span class="sub num">${B(t)}</span><input type="number" inputmode="decimal" step="any" data-day="${pad(d)}" value="${v??''}" placeholder="-"><span class="num ${df===null?'':df<0?'neg':'pos'}">${ck&&!ck.ok?'⚠️':ck&&ck.ok?'✓':''}${df===null?'':(df>0?'+':'')+B(df).replace('฿-','-฿')}</span>${incBtn(c.k,pad(d))}</div>`}
   return `<h2 style="margin-top:0">รายได้เป้ ${mname(today)}</h2><p class="sub">ได้แล้ว <b class="num">${B(c.logged)}</b> · ขาด/เกินเป้า <b class="num ${c.gap<0?'neg':'pos'}">${B(c.gap)}</b> · ช่องว่าง = ยังไม่บันทึก (คิดเป็นตามเป้าไว้ก่อน) · ใส่ยอดก่อนหักค่าน้ำมันและค่ากินเป้ · ตัวเลขสีเทา = เป้าของวันนั้น · กด 📷 แนบรูปหลักฐานรายได้ · ✓ ตรงกับรูป ⚠️ ไม่ตรง</p>${warns.map(w=>`<div class="note bad">⚠️ วันที่ ${w.d}: บันทึก <b class="num">${B(w.v)}</b> แต่ในรูปเจอ <b class="num">${w.ns.map(n=>B(n)).join(', ')||'-'}</b></div>`).join('')}${h}`;
 };
 V.debts=()=>{
   const po=payoff();const ds=[...S.debts].sort((a,b)=>a.order-b.order);
   return `<h2 style="margin-top:0">ลำดับคืนหนี้</h2><p class="sub">เงินเหลือแต่ละเดือนจะไล่จ่ายจากบนลงล่าง กด ▲▼ เพื่อสลับลำดับ หนี้ที่มีดอกเบี้ยควรอยู่บนสุด</p>`+
   ds.map((d,i)=>{const p=po.find(x=>x.id===d.id);return `<div class="row"><span><b>${i+1}. ${esc(d.name)}</b><div class="sub">${d.bal<=0?'ปิดแล้ว ✅':p&&p.done?'ปิดได้ประมาณ '+mname(p.done):'ยังไม่ถึงคิว'}${d.day?' · จ่ายทุกวันที่ '+d.day:''}${+d.daily>0?' · ผ่อนวันละ '+B(d.daily):''}${d.due?' · คืนภายใน '+esc(d.due):''}${d.note?' · '+esc(d.note):''}</div></span><span class="r num">${B(d.bal)}</span>
-   <span style="display:flex;gap:6px;flex-wrap:wrap"><button data-up="${d.id}" aria-label="เลื่อนขึ้น">▲</button><button data-dn="${d.id}" aria-label="เลื่อนลง">▼</button><input style="width:110px" type="number" inputmode="numeric" placeholder="บาท" id="p_${esc(d.id)}"><button class="pri" data-pay="${d.id}">จ่าย</button><button data-ed="debt:${d.id}">แก้</button></span></div>`}).join('')+
+   <span style="display:flex;gap:6px;flex-wrap:wrap"><button data-up="${d.id}" aria-label="เลื่อนขึ้น">▲</button><button data-dn="${d.id}" aria-label="เลื่อนลง">▼</button><input style="width:110px" type="number" inputmode="decimal" step="any" placeholder="บาท" id="p_${esc(d.id)}"><button class="pri" data-pay="${d.id}">จ่าย</button><button data-ed="debt:${d.id}">แก้</button></span></div>`}).join('')+
   form('debt')+history();
 };
 const history=()=>{const ps=[...S.pays].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,15);return ps.length?`<h2>ประวัติจ่ายหนี้ล่าสุด</h2>`+ps.map(p=>`<div class="row"><span>${esc(p.date)} · ${esc((S.debts.find(d=>d.id===p.debt)||{}).name||'-')}</span><span class="r num">${B(p.amt)}</span></div>`).join(''):''};
 V.bills=()=>{const k=mkey(today);return `<h2 style="margin-top:0">บิลประจำเดือน</h2><p class="sub">รวม <b class="num">${B(S.bills.reduce((a,b)=>a+(+b.amt||0),0))}</b>/เดือน · กด "จ่ายแล้ว" เมื่อจ่าย ระบบจะเลิกเตือนเดือนนี้</p>`+
   [...S.bills].sort((a,b)=>(a.day||99)-(b.day||99)).map(b=>`<div class="row"><span>${esc(b.name)}<div class="sub">วันที่ ${b.day||'-'}</div></span><span class="r num">${B(b.amt)}</span>${(b.paid||{})[k]?'<span class="tag paid">จ่ายแล้ว</span>':`<button data-paid="bill:${b.id}">จ่ายแล้ว</button>`}<button data-ed="bill:${b.id}">แก้</button></div>`).join('')+form('bill')};
 V.goals=()=>`<h2 style="margin-top:0">เป้าหมายเก็บเงิน</h2><p class="sub">ระบบแบ่งเงินที่ต้องเก็บเท่าๆ กันทุกเดือนจนถึงวันเป้าหมาย และกันไว้ก่อนเอาไปคืนหนี้</p>`+
-  S.goals.map(g=>`<div class="row"><span><b>${esc(g.name)}</b><div class="sub">ภายใน ${esc(g.by)}${g.note?' · '+esc(g.note):''}</div></span><span class="r num">${B(g.saved)} / ${B(g.target)}</span><span style="display:flex;gap:6px"><input style="width:110px" type="number" inputmode="numeric" placeholder="บาท" id="g_${esc(g.id)}"><button class="pri" data-save="${g.id}">เก็บ</button><button data-ed="goal:${g.id}">แก้</button></span><div class="bar" style="flex-basis:100%"><i style="width:${Math.min(100,g.saved/g.target*100)}%"></i></div></div>`).join('')+form('goal');
+  S.goals.map(g=>`<div class="row"><span><b>${esc(g.name)}</b><div class="sub">ภายใน ${esc(g.by)}${g.note?' · '+esc(g.note):''}</div></span><span class="r num">${B(g.saved)} / ${B(g.target)}</span><span style="display:flex;gap:6px"><input style="width:110px" type="number" inputmode="decimal" step="any" placeholder="บาท" id="g_${esc(g.id)}"><button class="pri" data-save="${g.id}">เก็บ</button><button data-ed="goal:${g.id}">แก้</button></span><div class="bar" style="flex-basis:100%"><i style="width:${Math.min(100,g.saved/g.target*100)}%"></i></div></div>`).join('')+form('goal');
 
 V.settings=()=>{const f=[['salary','เงินเดือนกวาง / เดือน'],['wd','เป้ารายได้เป้ วันธรรมดา (จ.–พฤ.)'],['fri','เป้ารายได้เป้ วันศุกร์'],['sat','เป้ารายได้เป้ วันเสาร์ (0 = เท่าวันธรรมดา)'],['sun','เป้ารายได้เป้ วันอาทิตย์ (0 = เท่าวันธรรมดา)'],['food','ค่ากินกวาง (และของใช้บ้าน) ต่อวัน'],['paeFood','ค่ากินเป้ ต่อวัน'],['fuel','ค่าน้ำมันเป้ ต่อวันที่วิ่ง'],['misc','เผื่อจุกจิก / เดือน']];
   return (canWrite?'':`<div class="setup"><b>เปิดซิงก์ (ทำครั้งเดียว โดยกวาง)</b><p class="sub">ต้องเปิดก่อนถึงจะบันทึกได้ เปิดแล้วเป้บันทึกได้เองเลย ไม่ต้องทำอะไร</p>
    <button class="pri" id="tripkey">ใช้กุญแจเดียวกับเว็บทริปจีน</button>
    <p class="sub" style="margin-top:12px">หรือวาง GitHub token (fine-grained · repo china-trip · Contents: Read and write)</p><div class="quick"><input id="tok" type="password" autocomplete="off" placeholder="github_pat_…"><button id="tokb">เปิดซิงก์</button></div><p class="sub" id="syncmsg"></p></div>`)+
-  `<h2 style="margin-top:0">ตั้งค่า</h2><div class="grid2">${f.map(([k,l])=>`<label>${l}<input type="number" inputmode="numeric" data-cfg="${k}" value="${S.cfg[k]}"></label>`).join('')}</div>
-  <h2>ปรับค่ากินกวางตั้งแต่วันที่</h2><div class="grid2"><label>ตั้งแต่วันที่<input type="date" data-f2="from" value="${esc((S.cfg.food2||{}).from||'')}"></label><label>วันละ (บาท)<input type="number" inputmode="numeric" data-f2="amt" value="${(S.cfg.food2||{}).amt??''}"></label></div>
+  `<h2 style="margin-top:0">ตั้งค่า</h2><div class="grid2">${f.map(([k,l])=>`<label>${l}<input type="number" inputmode="decimal" step="any" data-cfg="${k}" value="${S.cfg[k]}"></label>`).join('')}</div>
+  <h2>ปรับค่ากินกวางตั้งแต่วันที่</h2><div class="grid2"><label>ตั้งแต่วันที่<input type="date" data-f2="from" value="${esc((S.cfg.food2||{}).from||'')}"></label><label>วันละ (บาท)<input type="number" inputmode="decimal" step="any" data-f2="amt" value="${(S.cfg.food2||{}).amt??''}"></label></div>
   <p class="sub" style="margin-top:20px">ข้อมูลเข้ารหัสก่อนเก็บบน GitHub เปิดได้เฉพาะคนที่มีลิงก์และรหัส</p><button id="logout">ล็อกเครื่องนี้ (ต้องใส่รหัสใหม่)</button>`};
 
 let editing=null;
@@ -407,7 +407,7 @@ function form(kind){
   const F={debt:[['name','ชื่อหนี้','text'],['bal','ยอดค้าง','number'],['day','วันที่ต้องจ่าย (1–31 ถ้ามี)','number'],['min','จ่ายขั้นต่ำ/งวด','number'],['daily','ผ่อนรายวัน (บาท/วัน)','number'],['due','ต้องคืนภายในวันที่','date'],['note','หมายเหตุ','text']],
     bill:[['name','ชื่อบิล','text'],['amt','ยอด/เดือน','number'],['day','วันที่ต้องจ่าย','number']],
     goal:[['name','ชื่อเป้าหมาย','text'],['target','เป้าหมาย (บาท)','number'],['saved','เก็บแล้ว','number'],['by','ภายในวันที่','date'],['note','หมายเหตุ','text']]}[kind];
-  return `<h2>${it?'แก้':'เพิ่ม'}${{debt:'หนี้',bill:'บิล',goal:'เป้าหมาย'}[kind]}</h2><form class="form" data-form="${kind}">${F.map(([k,l,t])=>`<label>${l}<input name="${k}" type="${t}" ${t==='number'?'inputmode="numeric"':''} value="${esc(it?it[k]??'':'')}"></label>`).join('')}
+  return `<h2>${it?'แก้':'เพิ่ม'}${{debt:'หนี้',bill:'บิล',goal:'เป้าหมาย'}[kind]}</h2><form class="form" data-form="${kind}">${F.map(([k,l,t])=>`<label>${l}<input name="${k}" type="${t}" ${t==='number'?'inputmode="decimal" step="any"':''} value="${esc(it?it[k]??'':'')}"></label>`).join('')}
    <button class="pri" type="submit">${it?'บันทึก':'เพิ่ม'}</button>${it?`<button type="button" data-cancel>ยกเลิก</button><button type="button" data-delete="${kind}:${it.id}">ลบ</button>`:''}</form>`;
 }
 
