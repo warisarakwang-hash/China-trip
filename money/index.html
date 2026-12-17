@@ -344,7 +344,15 @@ function shrink(file){return new Promise((res,rej)=>{const u=URL.createObjectURL
 async function upImg(id,data){if(!canWrite)throw new Error('ต้องเปิดซิงก์ก่อนถึงจะแนบรูปได้');setStatus('กำลังอัปโหลดรูป…');const w=await writeFile(GH.dir+'receipts/'+id+'.json',await seal({img:data}),null,'receipt (encrypted)');if(w.conflict)throw new Error('อัปโหลดไม่สำเร็จ ลองใหม่');imgCache[id]=data;setStatus('● อัปโหลดรูปแล้ว')}
 async function showImg(id){const ov=document.createElement('div');ov.className='imgv';ov.innerHTML='<p>กำลังโหลดรูป…</p>';ov.onclick=()=>ov.remove();document.body.appendChild(ov);
   try{let d=imgCache[id];if(!d){const f=await readFile(GH.dir+'receipts/'+id+'.json');if(!f)throw new Error('ไม่พบรูป (ถ้าเพิ่งแนบ รอสักครู่แล้วลองใหม่)');d=(await unseal(f.text)).img;imgCache[id]=d}ov.innerHTML='';const im=new Image();im.src=d;im.alt='หลักฐาน';ov.appendChild(im)}catch(e){ov.innerHTML='<p>'+esc(e.message||e)+'</p>'}}
-const spBtns=(x,mk)=>x.img?`<button data-spimg="${esc(x.img)}" aria-label="ดูหลักฐาน">📎</button>`:`<button data-spatt="${mk}:${esc(x.id)}" aria-label="แนบหลักฐาน">📷</button>`;
+async function spNums(data){const T=await loadTess();const r=await T.recognize(data,'eng');const txt=(r&&r.data&&r.data.text)||'';const out=[];
+  for(const m of txt.matchAll(/\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\d+\.\d{2}|\d+/g)){const raw=m[0],n=+raw.replace(/,/g,'');if(!(n>0)||n>100000)continue;if(!raw.includes('.')&&(n<50||(n>=2020&&n<=2035)||(n>=2560&&n<=2580)))continue;if(!out.includes(n))out.push(n)}return out}
+const spCheck=x=>Array.isArray(x.ocr)?(x.ocr.some(n=>Math.abs(n-(+x.amt))<=0.5)?1:-1):0;
+const spMark=x=>{const c=spCheck(x);return c>0?'<span title="ยอดตรงกับสลิป" style="color:var(--ok,#2e7d32)">✓</span>':c<0?`<span title="ยอดไม่ตรงกับสลิป · เจอในรูป: ${esc(x.ocr.slice(0,5).join(', '))}" style="color:var(--warn)">⚠️</span>`:''};
+const spWarn=(list,mm)=>{const bad=list.filter(x=>spCheck(x)<0);return bad.length?`<div class="note bad" style="margin-top:14px">⚠️ <b>ยอดไม่ตรงกับสลิป ${bad.length} รายการ</b> · เช็กแล้วถ้ายอดผิด ลบแล้วบันทึกใหม่ให้ตรง${bad.map(x=>`<div class="row" style="border:0;padding:2px 0"><span>${+x.d} ${TH_M[mm-1]} · ${esc(x.who)}${x.note?' · '+esc(x.note):''}</span><span class="r num">บันทึก ${B(x.amt)} · ในสลิป ${esc(x.ocr.slice(0,4).map(n=>B(n)).join(', ')||'-')}</span></div>`).join('')}</div>`:''};
+async function spOcrRun(mk,id,data){setStatus('กำลังตรวจสลิป…');let ns=null;try{ns=await spNums(data)}catch(er){setStatus('แนบสลิปแล้ว แต่อ่านตัวเลขในรูปไม่ได้ ('+(er.message||er)+')',true);return}
+  await mut(st=>{const x=((st.spend||{})[mk]||[]).find(y=>y.id===id);if(x)x.ocr=ns});const x=((S.spend||{})[mk]||[]).find(y=>y.id===id);const c=x?spCheck(x):0;
+  setStatus(c>0?'✓ ยอดตรงกับสลิป':c<0?'⚠️ ยอดที่บันทึก '+B(x.amt)+' ไม่ตรงกับสลิป ('+(ns.slice(0,4).map(n=>B(n)).join(', ')||'อ่านตัวเลขไม่เจอ')+') ลองเช็กอีกที':'แนบสลิปแล้ว',c<0)}
+const spBtns=(x,mk)=>spMark(x)+(x.img?`<button data-spimg="${esc(x.img)}" aria-label="ดูหลักฐาน">📎</button>`:`<button data-spatt="${mk}:${esc(x.id)}" aria-label="แนบหลักฐาน">📷</button>`);
 V.spend=()=>{const mk=spMonth||mkey(today),[yy,mm]=mk.split('-').map(Number),ref=new Date(yy,mm-1,1),list=(S.spend||{})[mk]||[];
   const isNow=mk===mkey(today),daysSoFar=Math.max(1,new Set(list.map(x=>x.d)).size);
   const tday=list.filter(x=>isNow&&+x.d===today.getDate());
@@ -365,7 +373,7 @@ V.spend=()=>{const mk=spMonth||mkey(today),[yy,mm]=mk.split('-').map(Number),ref
   ${list.length?Object.entries(byCat).sort((a,b)=>b[1]-a[1]).map(([c,v])=>`<div class="row"><span>${catName(c)[2]} ${esc(catName(c)[1])}</span><span class="r num">${B(v)}</span><div class="bar" style="flex-basis:100%"><i style="width:${v/max*100}%"></i></div></div>`).join(''):'<p class="sub">ยังไม่มีรายการเดือนนี้</p>'}
   ${list.length?`<h2>เทียบกับงบที่ตั้งไว้ (เฉลี่ยจาก ${daysSoFar} วันที่บันทึก)</h2>${cmp('ค่ากินกวาง',fK,foodAt(today))}${cmp('ค่ากินเป้',fP,+S.cfg.paeFood||0)}${cmp('น้ำมัน/เดินทาง',fu,+S.cfg.fuel||0)}
    <p class="sub">ถ้าเฉลี่ยจริงต่างจากงบมาก แก้งบที่แท็บตั้งค่า แผนรายวันกับแผนปลดหนี้จะปรับตาม</p>
-   <h2>รายการทั้งเดือน</h2>${list.slice().sort((a,b)=>+b.d-+a.d).map(x=>`<div class="row"><span>${+x.d} ${TH_M[mm-1]} · ${catName(x.cat)[2]} ${esc(x.who)} · ${esc(catName(x.cat)[1])}${x.note?' · '+esc(x.note):''}</span><span class="r num">${B(x.amt)}</span>${spBtns(x,mk)}<button data-spdel="${esc(x.id)}" data-spmk="${mk}" aria-label="ลบ">ลบ</button></div>`).join('')}`:''}
+   ${spWarn(list,mm)}<h2>รายการทั้งเดือน</h2>${list.slice().sort((a,b)=>+b.d-+a.d).map(x=>`<div class="row"><span>${+x.d} ${TH_M[mm-1]} · ${catName(x.cat)[2]} ${esc(x.who)} · ${esc(catName(x.cat)[1])}${x.note?' · '+esc(x.note):''}</span><span class="r num">${B(x.amt)}</span>${spBtns(x,mk)}<button data-spdel="${esc(x.id)}" data-spmk="${mk}" aria-label="ลบ">ลบ</button></div>`).join('')}`:''}
   <input id="spf2" type="file" accept="image/*" hidden>`};
 let _tess=null;
 function loadTess(){return _tess||(_tess=new Promise((res,rej)=>{if(window.Tesseract)return res(window.Tesseract);const sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';sc.onload=()=>res(window.Tesseract);sc.onerror=()=>{_tess=null;rej(new Error('โหลดตัวอ่านรูปไม่ได้'))};document.head.appendChild(sc)}))}
@@ -438,8 +446,8 @@ document.addEventListener('click',async e=>{
   if(d.incatt){spAtt='inc:'+d.incatt;let f=$('#spf2');if(!f){f=document.createElement('input');f.type='file';f.accept='image/*';f.id='spf2';f.hidden=true;document.body.appendChild(f)}f.click();return}
   if(d.ooatt){spAtt='oo:'+d.ooatt;let f=$('#spf2');if(!f){f=document.createElement('input');f.type='file';f.accept='image/*';f.id='spf2';f.hidden=true;document.body.appendChild(f)}f.click();return}
   if(t.id==='spadd'){const a=+$('#spa').value;if(!a)return;const n=$('#spn').value.trim(),id=uid(),mk=mkey(today),dd=pad(today.getDate()),w=spWho,c=spCat;let img=null;
-    if(spImg){t.disabled=true;try{await upImg(id,spImg);img=id;spImg=null}catch(er){t.disabled=false;setStatus(er.message||er,true);return}}
-    return mut(st=>{st.spend=st.spend||{};const l=st.spend[mk]=st.spend[mk]||[];if(!l.some(x=>x.id===id))l.push({id,d:dd,who:w,cat:c,amt:a,note:n,...(img?{img}:{})})})}
+    let od=null;if(spImg){t.disabled=true;try{await upImg(id,spImg);img=id;od=spImg;spImg=null}catch(er){t.disabled=false;setStatus(er.message||er,true);return}}
+    await mut(st=>{st.spend=st.spend||{};const l=st.spend[mk]=st.spend[mk]||[];if(!l.some(x=>x.id===id))l.push({id,d:dd,who:w,cat:c,amt:a,note:n,...(img?{img}:{})})});if(od)spOcrRun(mk,id,od);return}
   if(d.spdel){const id=d.spdel,mk=d.spmk||mkey(today);if(t.dataset.sure!=='1'){t.dataset.sure='1';t.textContent='ลบ?';return}
     return mut(st=>{const l=(st.spend||{})[mk];if(l){const i=l.findIndex(x=>x.id===id);if(i>=0)l.splice(i,1)}})}
   if(d.dailypay){const id=d.dailypay,pid=uid(),dd=ymd(today);return mut(st=>{if(st.pays.some(p=>p.id===pid))return;const x=st.debts.find(y=>y.id===id);if(!x)return;const a=Math.min(+x.daily,+x.bal);x.bal=Math.max(0,+x.bal-a);st.pays.push({id:pid,debt:id,amt:a,date:dd})})}
@@ -474,7 +482,7 @@ document.addEventListener('change',async e=>{const t=e.target;
       setStatus('กำลังอ่านตัวเลขในรูป…');let ns=null;try{ns=await ocrNums(data)}catch(er){setStatus('แนบรูปแล้ว แต่อ่านตัวเลขในรูปไม่ได้ ('+(er.message||er)+')',true)}
       if(ns){await mut(st=>{st.incOcr=st.incOcr||{};(st.incOcr[mk]=st.incOcr[mk]||{})[day]=ns});const v=(S.income[mk]||{})[day],ck=incCheck(mk,day,v);
         setStatus(ck?(ck.ok?'✓ ยอดตรงกับรูปหลักฐาน':'⚠️ ยอดที่บันทึกไม่ตรงกับรูป ลองเช็กอีกที'):'แนบรูปแล้ว · บันทึกยอดแล้วแอปจะเทียบกับรูปให้',ck&&!ck.ok)}}catch(er){setStatus(er.message||er,true)}return}
-  if(t.id==='spf2'&&t.files[0]&&spAtt){const[mk,id]=spAtt.split(':');spAtt=null;try{const data=await shrink(t.files[0]),rid=uid();await upImg(rid,data);return mut(st=>{if(mk==='oo'){const o=(st.cfg.oneoff||[]).find(y=>y.id===id);if(o)o.img=rid;return}const x=((st.spend||{})[mk]||[]).find(y=>y.id===id);if(x)x.img=rid})}catch(er){setStatus(er.message||er,true)}return}
+  if(t.id==='spf2'&&t.files[0]&&spAtt){const[mk,id]=spAtt.split(':');spAtt=null;try{const data=await shrink(t.files[0]),rid=uid();await upImg(rid,data);await mut(st=>{if(mk==='oo'){const o=(st.cfg.oneoff||[]).find(y=>y.id===id);if(o)o.img=rid;return}const x=((st.spend||{})[mk]||[]).find(y=>y.id===id);if(x)x.img=rid});if(mk!=='oo')spOcrRun(mk,id,data);return}catch(er){setStatus(er.message||er,true)}return}
   if(t.id==='onlybig'){S.ui_big=t.checked;return route()}
   if(t.dataset.mv){const[kind,id,k]=t.dataset.mv.split(':'),nd=t.value;if(!nd)return;
     if(kind==='salary')return mut(st=>{st.cfg.salaryMove={...(st.cfg.salaryMove||{}),[id]:nd}});
