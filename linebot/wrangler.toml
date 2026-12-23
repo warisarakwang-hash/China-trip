@@ -9,6 +9,8 @@ enabled = true
 
 [vars]
 LINE_CHANNEL_ID = "2010682247"
+LOGIN_CHANNEL_ID = "2013380605"
+LIFF_ID = "2013380605-KjhDzvX4"
 
 # ทำงานทุกชั่วโมง: 07:00 เตือนบิล/หนี้, 20:00 เตือนจด, และการเตือนที่ตั้งเอง
 [triggers]
