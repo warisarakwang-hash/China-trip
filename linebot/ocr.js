@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 // อ่านรูปสลิป / ใบเสร็จ / บิล ด้วย Workers AI แล้วคืนข้อมูลที่อ่านได้ (ไม่เก็บรูป)
 const MODELS = ['@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/google/gemma-3-12b-it'];
 const PROMPT = `You read Thai payment documents. Look at the image and reply with ONLY one JSON object, no other text:
@@ -10,7 +11,7 @@ Rules:
 - Never include account numbers or ID numbers anywhere.
 - If it is not a payment document, use type "other" and amount 0.`;
 
-const b64 = (buf) => { let s = ''; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
+const b64 = (buf) => Buffer.from(buf).toString('base64'); // เร็วกว่าแปลงเองมาก (จำกัด CPU ของ Workers)
 
 export function parseJson(text) {
   if (!text) return null;

@@ -416,7 +416,16 @@ export async function handle(env, user, text, now = bkk(), name) {
       return out.join('\n');
     }
     case 'error': return c.msg;
-    case 'unknown': return 'ไม่เข้าใจข้อความนี้ 🙏 ลองพิมพ์ เช่น "ข้าว 55" หรือพิมพ์ "ช่วย" เพื่อดูวิธีใช้';
+    case 'unknown': {
+      const li = await kvGet(env, all, 'lastimg:' + user);
+      const v = text.trim();
+      if (li && v.length <= 40 && !/\d/.test(v)) {
+        const a = JSON.parse(li);
+        const [t] = a.exp > Date.now() ? await all(env, `SELECT * FROM tx WHERE id=? AND ${M}`, a.id, hh) : [];
+        if (t) { await run(env, `UPDATE tx SET note=?, cat=? WHERE id=?`, v, t.kind === 'in' ? t.cat : guessCat(v) === 'อื่นๆ' ? t.cat : guessCat(v), t.id); const [u] = await all(env, `SELECT * FROM tx WHERE id=?`, t.id); return txCard(u, null, { title: '✏️ ตั้งชื่อรายการจากรูปแล้ว', edit: true }); }
+      }
+      return 'ไม่เข้าใจข้อความนี้ 🙏 ลองพิมพ์ เช่น "ข้าว 55" หรือพิมพ์ "ช่วย" เพื่อดูวิธีใช้';
+    }
     case 'add': {
       if (!(c.amt > 0)) return 'จำนวนเงินต้องมากกว่า 0';
       const ts = now.getTime() - TZ_OFFSET;
@@ -632,6 +641,7 @@ export async function handleImage(env, user, msg, now) {
     if (!r.ok) throw new Error('content ' + r.status);
     mime = (r.headers.get('content-type') || mime).split(';')[0];
     buf = await r.arrayBuffer();
+    console.log('img bytes', buf.byteLength, mime);
     if (buf.byteLength > 6e6) return 'รูปใหญ่เกินไป ลองแคปหน้าจอสลิปแล้วส่งใหม่นะ';
   } catch (e) { console.log('img', e && e.message); return 'โหลดรูปไม่สำเร็จ ลองส่งใหม่อีกครั้งนะ'; }
   let x;
@@ -657,6 +667,7 @@ export async function handleImage(env, user, msg, now) {
   const [same] = await all(env, `SELECT note FROM tx WHERE ${M} AND date=? AND amt=? AND kind=?`, hh, x.date, x.amount, kind);
   await run(env, `INSERT INTO tx (user, ts, date, kind, amt, note, cat, ref) VALUES (?,?,?,?,?,?,?,?)`, user, ts, x.date, kind, x.amount, name, cat, x.ref);
   const [t] = await all(env, `SELECT * FROM tx WHERE user=? ORDER BY id DESC LIMIT 1`, user);
+  await kvSet(env, run, 'lastimg:' + user, JSON.stringify({ id: t.id, exp: Date.now() + 10 * 60000 }));
   return txCard(t, null, { title: '📷 บันทึกจากรูปแล้ว', edit: true, warn: same ? `⚠️ วันนั้นมี "${same.note}" ยอดเท่ากันอยู่แล้ว ถ้าซ้ำกดลบได้เลย` : 'อ่านผิดตรงไหน กดแก้ได้ · เปลี่ยนหมวดกดปุ่มด้านล่าง' });
 }
 
