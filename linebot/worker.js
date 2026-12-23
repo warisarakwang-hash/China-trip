@@ -840,7 +840,7 @@ async function setupMenu(env) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     if (req.method === 'GET' && url.pathname === '/setup-richmenu') return new Response(await setupMenu(env));
     if (url.pathname === '/privacy') return new Response(PRIVACY_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
@@ -933,7 +933,9 @@ export default {
         else if (ev.type === 'postback' && /^del=\d+$/.test(ev.postback.data)) await reply(env, ev.replyToken, await delTx(env, user, ev.postback.data.slice(4)));
         else if (ev.type === 'message' && ev.message.type === 'image') {
           await fetch('https://api.line.me/v2/bot/chat/loading/start', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (await token(env)) }, body: JSON.stringify({ chatId: user, loadingSeconds: 20 }) }).catch(() => {});
-          await reply(env, ev.replyToken, await handleImage(env, user, ev.message, bkk()));
+          // ตอบ LINE ทันที แล้วค่อยอ่านรูปเบื้องหลัง (ไม่งั้น LINE ตัดการเชื่อมต่อก่อน AI อ่านเสร็จ)
+          const job = (async () => { try { await reply(env, ev.replyToken, await handleImage(env, user, ev.message, bkk())); } catch (e) { console.log('imgjob', e && e.stack); await reply(env, ev.replyToken, 'ขอโทษ อ่านรูปไม่สำเร็จ ลองใหม่อีกครั้งนะ'); } })();
+          if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
         }
         else if (ev.type === 'postback' && /^(edit|flip|cat|billpaid|billdel)=/.test(ev.postback.data)) await reply(env, ev.replyToken, await editPostback(env, user, ev.postback.data, bkk()));
         else if (ev.type === 'message') await reply(env, ev.replyToken, 'ส่งได้ทั้งข้อความ เช่น "ข้าว 55" หรือรูปสลิป/ใบเสร็จ/บิล 📷');
