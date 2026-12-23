@@ -3,6 +3,8 @@
 // Secrets (ตั้งใน Cloudflare เอง): LINE_CHANNEL_SECRET, LINE_CHANNEL_ACCESS_TOKEN
 // Binding: DB (D1)
 
+import { APP_HTML } from './app.js';
+
 const TZ_OFFSET = 7 * 3600 * 1000; // Asia/Bangkok
 const REMIND_DAYS = 3;
 
@@ -297,6 +299,36 @@ async function line(env, path, payload) {
 const asMsg = (m) => typeof m === 'string' ? { type: 'text', text: m.slice(0, 4900) } : m;
 const reply = (env, token, m) => line(env, 'reply', { replyToken: token, messages: [asMsg(m)] });
 
+async function sign(env, user) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.LINE_CHANNEL_SECRET + ':app'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(user)));
+  return btoa(String.fromCharCode(...mac.slice(0, 18))).replace(/\+/g, '-').replace(/\//g, '_');
+}
+async function appLink(env, user, origin) { return `${origin}/app?u=${encodeURIComponent(user)}&s=${await sign(env, user)}`; }
+async function authed(env, url) {
+  const u = url.searchParams.get('u'), s = url.searchParams.get('s');
+  return u && s && s === (await sign(env, u)) ? u : null;
+}
+async function apiData(env, user, m) {
+  await ensure(env);
+  const now = bkk(), cur = ym(now), k = /^\d{4}-\d{2}$/.test(m || '') ? m : cur;
+  const tx = await all(env, `SELECT id, date, kind, amt, note, cat FROM tx WHERE user=? AND substr(date,1,7)=? ORDER BY date DESC, id DESC`, user, k);
+  const out = tx.filter((t) => t.kind === 'out').reduce((a, t) => a + t.amt, 0), inn = tx.filter((t) => t.kind === 'in').reduce((a, t) => a + t.amt, 0);
+  const cm = {}; for (const t of tx) if (t.kind === 'out') cm[t.cat] = (cm[t.cat] || 0) + t.amt;
+  const [y, mo] = k.split('-').map(Number), last6 = [];
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(Date.UTC(y, mo - 1 - i, 1)), kk = ym(d);
+    const [r] = await all(env, `SELECT COALESCE(SUM(CASE WHEN kind='out' THEN amt END),0) o, COALESCE(SUM(CASE WHEN kind='in' THEN amt END),0) i FROM tx WHERE user=? AND substr(date,1,7)=?`, user, kk);
+    last6.push({ ym: kk, out: r.o, in: r.i });
+  }
+  const days = k === cur ? now.getUTCDate() : new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  const bills = k === cur ? (await billStatus(env, user, now)).map((b) => ({ name: b.name, amt: b.amt, day: b.day, paid: b.paid })) : [];
+  return { ym: k, now: cur, days, totals: { out, in: inn }, cats: Object.entries(cm).map(([cat, s]) => ({ cat, s })).sort((a, b) => b.s - a.s), last6, tx, bills };
+}
+function appButton(link, label = '📱 เปิดแอป Ngern Rao') {
+  return { type: 'button', style: 'primary', color: '#2D6FD6', height: 'sm', action: { type: 'uri', label, uri: link } };
+}
+
 const MENU_IMG = 'https://raw.githubusercontent.com/warisarakwang-hash/China-trip/main/linebot/richmenu.png';
 const area = (x, y, w, h, text) => ({ bounds: { x, y, width: w, height: h }, action: { type: 'message', text } });
 async function setupMenu(env) {
@@ -320,7 +352,16 @@ async function setupMenu(env) {
 
 export default {
   async fetch(req, env) {
-    if (req.method === 'GET' && new URL(req.url).pathname === '/setup-richmenu') return new Response(await setupMenu(env));
+    const url = new URL(req.url);
+    if (req.method === 'GET' && url.pathname === '/setup-richmenu') return new Response(await setupMenu(env));
+    if (url.pathname === '/app') return new Response(APP_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+    if (url.pathname.startsWith('/api/')) {
+      const user = await authed(env, url);
+      if (!user) return new Response('unauthorized', { status: 401 });
+      if (url.pathname === '/api/data') return Response.json(await apiData(env, user, url.searchParams.get('m')));
+      if (url.pathname === '/api/del' && req.method === 'POST') return Response.json({ msg: await delTx(env, user, url.searchParams.get('id')) });
+      return new Response('not found', { status: 404 });
+    }
     if (req.method !== 'POST') return new Response('บอทเงินทำงานอยู่ ✅');
     const body = await req.text();
     if (!(await verify(env.LINE_CHANNEL_SECRET, body, req.headers.get('x-line-signature')))) return new Response('bad signature', { status: 401 });
@@ -330,7 +371,16 @@ export default {
       if (!user || !ev.replyToken) continue;
       try {
         if (ev.type === 'follow') await reply(env, ev.replyToken, 'สวัสดี 👋 บอทช่วยจดรายรับรายจ่ายและเตือนบิล\n\n' + HELP);
-        else if (ev.type === 'message' && ev.message.type === 'text') await reply(env, ev.replyToken, await handle(env, user, ev.message.text));
+        else if (ev.type === 'message' && ev.message.type === 'text') {
+          let out = await handle(env, user, ev.message.text);
+          if (typeof out === 'string' && /^(📊|🧾 10|🧾 บิล|📅)/.test(out)) {
+            const link = await appLink(env, user, new URL(req.url).origin);
+            out = { type: 'flex', altText: out.slice(0, 300), contents: { type: 'bubble', size: 'kilo',
+              body: { type: 'box', layout: 'vertical', paddingAll: '18px', contents: [{ type: 'text', text: out, wrap: true, size: 'sm', color: '#10233F' }] },
+              footer: { type: 'box', layout: 'vertical', paddingAll: '10px', contents: [appButton(link, '📱 ดูกราฟและรายการทั้งหมด')] } } };
+          }
+          await reply(env, ev.replyToken, out);
+        }
         else if (ev.type === 'postback' && /^del=\d+$/.test(ev.postback.data)) await reply(env, ev.replyToken, await delTx(env, user, ev.postback.data.slice(4)));
         else if (ev.type === 'message') await reply(env, ev.replyToken, 'ตอนนี้ยังอ่านรูปสลิปไม่ได้ 🙏 พิมพ์ยอดแทนนะ เช่น "ข้าว 55"');
       } catch (e) {
