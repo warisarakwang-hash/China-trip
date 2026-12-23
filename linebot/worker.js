@@ -99,6 +99,32 @@ const HELP = [
   'ทุกเช้า 7 โมง บอทจะเตือนถ้ามีบิลถึงกำหนดภายใน 3 วัน',
 ].join('\n');
 
+// ---------- cards ----------
+const C = { ink: '#10233F', muted: '#6B7A90', out: '#2D6FD6', in: '#1E9E7A', line: '#E3EAF3' };
+const kv = (k, v) => ({ type: 'box', layout: 'horizontal', contents: [
+  { type: 'text', text: k, size: 'sm', color: C.muted, flex: 2 },
+  { type: 'text', text: v, size: 'sm', color: C.ink, align: 'end', flex: 5, wrap: true }] });
+export function txCard(t, todayOut) {
+  const isIn = t.kind === 'in', col = isIn ? C.in : C.out;
+  const d = bkk(t.ts);
+  const when = `${d.getUTCDate()} ${TH_M[d.getUTCMonth()]} ${d.getUTCFullYear() + 543} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+  return { type: 'flex', altText: `จดแล้ว ${isIn ? 'รับ' : 'จ่าย'} ${baht(t.amt)} ${t.note}`, contents: {
+    type: 'bubble', size: 'kilo',
+    body: { type: 'box', layout: 'vertical', spacing: 'md', paddingAll: '18px', contents: [
+      { type: 'box', layout: 'horizontal', alignItems: 'center', contents: [
+        { type: 'text', text: '✅ จดแล้ว', weight: 'bold', color: C.in, size: 'md', flex: 1 },
+        { type: 'box', layout: 'vertical', backgroundColor: col, cornerRadius: '12px', paddingStart: '10px', paddingEnd: '10px', paddingTop: '3px', paddingBottom: '3px', flex: 0,
+          contents: [{ type: 'text', text: isIn ? 'รายรับ' : 'รายจ่าย', color: '#FFFFFF', size: 'xs', weight: 'bold' }] }] },
+      { type: 'box', layout: 'horizontal', contents: [
+        { type: 'text', text: t.note, weight: 'bold', size: 'lg', color: C.ink, wrap: true, flex: 3 },
+        { type: 'text', text: baht(t.amt), weight: 'bold', size: 'lg', color: col, align: 'end', flex: 2 }] },
+      { type: 'separator', color: C.line },
+      kv('หมวด', t.cat), kv('วันที่', when),
+      ...(todayOut != null ? [kv('วันนี้ใช้ไป', baht(todayOut))] : []) ] },
+    footer: { type: 'box', layout: 'horizontal', paddingAll: '10px', contents: [
+      { type: 'button', style: 'secondary', height: 'sm', action: { type: 'postback', label: '🗑 ลบรายการนี้', data: 'del=' + t.id, displayText: 'ลบ ' + t.note + ' ' + t.amt } }] } } };
+}
+
 // ---------- data ----------
 async function ensure(env) {
   if (env.__ready) return;
@@ -140,9 +166,11 @@ export async function handle(env, user, text, now = bkk()) {
     case 'unknown': return 'ไม่เข้าใจข้อความนี้ 🙏 ลองพิมพ์ เช่น "ข้าว 55" หรือพิมพ์ "ช่วย" เพื่อดูวิธีใช้';
     case 'add': {
       if (!(c.amt > 0)) return 'จำนวนเงินต้องมากกว่า 0';
-      await run(env, `INSERT INTO tx (user, ts, date, kind, amt, note, cat) VALUES (?,?,?,?,?,?,?)`, user, Date.now(), date, c.kind, c.amt, c.note, c.cat);
-      const [s] = await all(env, `SELECT COALESCE(SUM(CASE WHEN kind='out' THEN amt END),0) o, COALESCE(SUM(CASE WHEN kind='in' THEN amt END),0) i FROM tx WHERE user=? AND date=?`, user, date);
-      return (c.kind === 'in' ? `✅ รับ ${baht(c.amt)} · ${c.note}` : `✅ จ่าย ${baht(c.amt)} · ${c.note} (${c.cat})`) + `\nวันนี้ใช้ไป ${baht(s.o)}` + (s.i ? ` · รับ ${baht(s.i)}` : '');
+      const ts = now.getTime() - TZ_OFFSET;
+      await run(env, `INSERT INTO tx (user, ts, date, kind, amt, note, cat) VALUES (?,?,?,?,?,?,?)`, user, ts, date, c.kind, c.amt, c.note, c.cat);
+      const [t] = await all(env, `SELECT * FROM tx WHERE user=? ORDER BY id DESC LIMIT 1`, user);
+      const [s] = await all(env, `SELECT COALESCE(SUM(CASE WHEN kind='out' THEN amt END),0) o FROM tx WHERE user=? AND date=?`, user, date);
+      return txCard(t, s.o);
     }
     case 'undo': {
       const [last] = await all(env, `SELECT * FROM tx WHERE user=? ORDER BY id DESC LIMIT 1`, user);
@@ -204,6 +232,15 @@ export async function handle(env, user, text, now = bkk()) {
   return 'ไม่เข้าใจข้อความนี้ 🙏';
 }
 
+export async function delTx(env, user, id) {
+  await ensure(env);
+  const [t] = await all(env, `SELECT * FROM tx WHERE id=? AND user=?`, +id, user);
+  if (!t) return 'รายการนี้ถูกลบไปแล้ว';
+  await run(env, `DELETE FROM tx WHERE id=?`, t.id);
+  if (t.bill) await run(env, `DELETE FROM paid WHERE bill=? AND ym=?`, t.bill, t.date.slice(0, 7));
+  return `🗑️ ลบแล้ว: ${t.kind === 'in' ? 'รับ' : 'จ่าย'} ${baht(t.amt)} · ${t.note}`;
+}
+
 // ข้อความเตือนตอนเช้า (null = ไม่ต้องส่ง เพื่อประหยัดโควตาข้อความ)
 export async function morning(env, user, now = bkk()) {
   const due = (await billStatus(env, user, now)).filter((b) => !b.paid && b.left <= REMIND_DAYS);
@@ -230,7 +267,8 @@ async function line(env, path, payload) {
   });
   if (!r.ok) console.log('LINE', path, r.status, await r.text());
 }
-const reply = (env, token, text) => line(env, 'reply', { replyToken: token, messages: [{ type: 'text', text: text.slice(0, 4900) }] });
+const asMsg = (m) => typeof m === 'string' ? { type: 'text', text: m.slice(0, 4900) } : m;
+const reply = (env, token, m) => line(env, 'reply', { replyToken: token, messages: [asMsg(m)] });
 
 export default {
   async fetch(req, env) {
@@ -244,6 +282,7 @@ export default {
       try {
         if (ev.type === 'follow') await reply(env, ev.replyToken, 'สวัสดี 👋 บอทช่วยจดรายรับรายจ่ายและเตือนบิล\n\n' + HELP);
         else if (ev.type === 'message' && ev.message.type === 'text') await reply(env, ev.replyToken, await handle(env, user, ev.message.text));
+        else if (ev.type === 'postback' && /^del=\d+$/.test(ev.postback.data)) await reply(env, ev.replyToken, await delTx(env, user, ev.postback.data.slice(4)));
         else if (ev.type === 'message') await reply(env, ev.replyToken, 'ตอนนี้ยังอ่านรูปสลิปไม่ได้ 🙏 พิมพ์ยอดแทนนะ เช่น "ข้าว 55"');
       } catch (e) {
         console.log('error', e && e.stack);
