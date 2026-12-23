@@ -1,0 +1,122 @@
+{
+ "small": {
+  "code": "JVJ",
+  "sees": "Title วันนี้ with 2 page arrows, blue ขาด ฿2,000, gray ลูกด้าย ฿1,000, dark +฿100 pill and an undo arrow",
+  "worst": "the blue verdict line sits close above the gray item line",
+  "fault": "none"
+ },
+ "medium": {
+  "code": "JGA",
+  "sees": "Ring at 0% with a dot at top, +100 pill and undo under it; right a List 41 รายการ with 2 rows ลูกด้าย ฿1,000 · วันนี้ and โอบ ฿500 · วันนี้ with empty circles",
+  "worst": "button says +100 while other sizes say +฿100",
+  "fault": "none"
+ },
+ "large": {
+  "code": "WEP",
+  "sees": "Ring 0%, วันนี้ยังขาด ฿2,000, line ต้องจ่าย ฿2,000 · เข้าแล้ว ฿0, buttons +฿100 +฿500 undo, list รายการจ่าย 41 with 4 rows dated 22/12 to 23/12",
+  "worst": "the 22/12 dates in blue are a little faint",
+  "fault": "none"
+ },
+ "extraLarge": {
+  "code": "DKN",
+  "sees": "Same head as large, a bar chart for 22 to 28 with the tallest bar on 27, then list of 6 rows from ลูกด้าย to ม่อน with amounts",
+  "worst": "28 has no bar at all so the axis ends empty",
+  "fault": "none"
+ },
+ "circular": {
+  "code": "YAK",
+  "sees": "Round gauge with 0% in the middle on dark ground",
+  "worst": "track ring is faint at 0 percent",
+  "fault": "none"
+ },
+ "rectangular": {
+  "code": "ALS",
+  "sees": "Two lines วันนี้ยังขาด and ฿2,000 with an empty bar under them",
+  "worst": "empty progress bar barely visible",
+  "fault": "none"
+ },
+ "inline": {
+  "code": "DPL",
+  "sees": "One line of text ยังขาด ฿2,000 centered in a dark band",
+  "worst": "no icon beside the text",
+  "fault": "none"
+ },
+ "small-later": {
+  "code": "WFZ",
+  "sees": "วันนี้ with arrows, green พอแล้ว, gray พี่แชมป์ ฿500, +฿100 pill and undo",
+  "worst": "the green verdict and item line stand close",
+  "fault": "none"
+ },
+ "medium-later": {
+  "code": "AAD",
+  "sees": "Green full ring with a check, +100 and undo; list 35 รายการ with พี่แชมป์ ฿500 · อีก 3 วัน and บัตร First ฿2,623 · อีก 4 วัน",
+  "worst": "35 vs 41 count changes after ticks, which is expected but noticeable",
+  "fault": "none"
+ },
+ "large-later": {
+  "code": "YVE",
+  "sees": "Green ring with check, วันนี้ไม่มีจ่าย ฿500, next line ถัดไป อีก 3 วัน · พี่แชมป์, buttons, list 35 with 4 rows 25/12 to 27/12",
+  "worst": "฿500 under วันนี้ไม่มีจ่าย may read as an amount due today",
+  "fault": "none"
+ },
+ "extraLarge-later": {
+  "code": "QCA",
+  "sees": "Green ring, same head, bars only from 25 to 27, list of 6 rows from พี่แชมป์ to ค่าไลน์",
+  "worst": "left part of the chart 22 to 24 is empty",
+  "fault": "none"
+ },
+ "circular-later": {
+  "code": "JXD",
+  "sees": "Full white ring with a check mark in the middle on dark ground",
+  "worst": "ring is very bright against dark ground",
+  "fault": "none"
+ },
+ "rectangular-later": {
+  "code": "DLJ",
+  "sees": "วันนี้ไม่มีจ่าย and ฿500 with a full white bar",
+  "worst": "full bar with nothing due looks odd",
+  "fault": "none"
+ },
+ "inline-later": {
+  "code": "CDB",
+  "sees": "One line of text วันนี้ไม่มีจ่าย centered in a dark band",
+  "worst": "plain text only",
+  "fault": "none"
+ },
+ "small-dark": {
+  "code": "FPH",
+  "sees": "Dark card with วันนี้, light blue ขาด ฿2,000, gray ลูกด้าย ฿1,000, light +฿100 pill and undo",
+  "worst": "gray item text is a bit dim on dark",
+  "fault": "none"
+ },
+ "large-dark": {
+  "code": "JXD",
+  "sees": "Dark large with ring 0%, ฿2,000, buttons and 4 rows ลูกด้าย to พี่ไบร์ท",
+  "worst": "ring track is dark and hard to see",
+  "fault": "none"
+ },
+ "control": {
+  "code": "PTK",
+  "sees": "Control tiles with coin icon, เงินเข้า +100 and ขาด ฿2,000",
+  "worst": "text wraps to 3 lines in the wide tile",
+  "fault": "none"
+ },
+ "control-later": {
+  "code": "QPW",
+  "sees": "Control tiles with coin icon, เงินเข้า +100 and ไม่มีจ่าย",
+  "worst": "text wraps to 3 lines in the wide tile",
+  "fault": "none"
+ },
+ "extraWide": {
+  "code": "SXJ",
+  "sees": "Left ring 0% ฿2,000, buttons and chart 22 to 28; right list รายการจ่าย 41 with 6 rows",
+  "worst": "chart bars are short except 27",
+  "fault": "none"
+ },
+ "extraWide-later": {
+  "code": "SSA",
+  "sees": "Left green ring ฿500 and chart; right list 35 with 6 rows from พี่แชมป์ to ค่าไลน์",
+  "worst": "chart left side empty",
+  "fault": "none"
+ }
+}

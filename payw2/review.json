@@ -1,0 +1,20 @@
+{
+"small": {"code": "GXD", "sees": "Sky blue small: undo, 'ค้าง 41', page arrows; white chip 'วันนี้', name 'ลูกด้าย', navy pill button 'จ่าย ฿1,000'", "worst": "the gap between the name and the button is a little large, nothing cut", "fault": "none"},
+"medium": {"code": "HBA", "sees": "White rounded badge 'วันนี้' with undo arrow under it; '41 รายการ' with page arrows; rows ลูกด้าย ฿1,000 · วันนี้ and โอบ ฿500 · วันนี้ with empty circles", "worst": "the badge holds a word, not a number today, still clear", "fault": "none"},
+"large": {"code": "LDY", "sees": "White badge 'วันนี้' beside 'วันนี้ · ลูกด้าย' and ฿1,000; header '7 วันข้างหน้า ฿39,961' with undo and arrows; 4 rows with circles, names, dates, amounts", "worst": "the badge word is small in a large white square, still readable", "fault": "none"},
+"extraLarge": {"code": "GAQ", "sees": "Badge 'วันนี้', ฿1,000, chart of 7 days 22 to 28 with a tall bar on 27 and navy bar on 22, header with total, 5 rows ending ค่าบริจาคผม ฿499", "worst": "bars for small days are thin next to the 27 bar, but present", "fault": "none"},
+"circular": {"code": "FZD", "sees": "Round lock gauge fully filled with 'วันนี้' in its middle", "worst": "the word nearly touches the ring but is whole", "fault": "none"},
+"rectangular": {"code": "GCQ", "sees": "Two lines 'จ่ายวันนี้' and 'ลูกด้าย ฿1,000' at the leading edge of the lock box", "worst": "a third line stays empty, nothing cut", "fault": "none"},
+"inline": {"code": "QLK", "sees": "One line 'วันนี้ จ่าย ลูกด้าย' that fits whole above the clock", "worst": "no amount in the line, by design short", "fault": "none"},
+"small-later": {"code": "KYP", "sees": "Undo, 'ค้าง 35', chip 'อีก 3 วัน', 'พี่แชมป์', navy button 'จ่าย ฿500' after 6 ticks", "worst": "35 equals 41 minus 6 ticks, consistent", "fault": "none"},
+"medium-later": {"code": "KAM", "sees": "Badge with big 3 and 'วัน', undo; '35 รายการ', rows พี่แชมป์ ฿500 · อีก 3 วัน and บัตร First ฿2,623 · อีก 4 วัน", "worst": "badge and rows agree on 3 days, nothing wrong", "fault": "none"},
+"large-later": {"code": "GFM", "sees": "Badge 3, 'อีก 3 วัน · พี่แชมป์', ฿500; header '7 วันข้างหน้า ฿34,462'; 4 rows พี่แชมป์, บัตร First, น้าเวบ์, พี่นน with dates 25 to 27", "worst": "the 3 in the badge has no unit, the line beside gives it", "fault": "none"},
+"extraLarge-later": {"code": "HUD", "sees": "Badge 3, ฿500, chart with bars on 25 to 27 only, header ฿34,462, 5 rows to แม่กวาง ฿2,280", "worst": "paid days show no bar, which matches the ticks", "fault": "none"},
+"circular-later": {"code": "XDD", "sees": "Lock gauge about half filled showing '3ว.'", "worst": "abbreviated unit, readable as 3 days", "fault": "none"},
+"rectangular-later": {"code": "ZPM", "sees": "Two lines 'จ่ายอีก 3 วัน' and 'พี่แชมป์ ฿500'", "worst": "nothing cut or covered", "fault": "none"},
+"inline-later": {"code": "VZD", "sees": "One line 'อีก 3 วัน จ่าย พี่แชมป์' whole", "worst": "no amount, fits the inline limit", "fault": "none"},
+"small-dark": {"code": "MFD", "sees": "Navy small: undo, 'ค้าง 41', light blue chip 'วันนี้', 'ลูกด้าย', white button 'จ่าย ฿1,000'", "worst": "all text reads on the navy ground", "fault": "none"},
+"large-dark": {"code": "LBQ", "sees": "Navy large: light blue badge 'วันนี้', ฿1,000 in white, header with total, 4 rows with circles and amounts", "worst": "nothing vanished in dark mode", "fault": "none"},
+"extraWide": {"code": "CGT", "sees": "Left: white badge 'วันนี้', ฿1,000, chart 22 to 28 with tall 27; right: header '7 วันข้างหน้า ฿39,961' and 5 rows", "worst": "air above the low bars in the chart", "fault": "none"},
+"extraWide-later": {"code": "KZD", "sees": "Left: badge 3 วัน, ฿500, chart with bars on 25 to 27; right: header ฿34,462 and 5 rows to แม่กวาง", "worst": "empty days at left of chart, correct after ticks", "fault": "none"}
+}
