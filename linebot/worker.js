@@ -4,6 +4,7 @@
 // Binding: DB (D1)
 
 import { APP_HTML, JOIN_HTML } from './app.js';
+import { readImage, clean as cleanOcr } from './ocr.js';
 import { FORECAST_SQL, enough, shortWarn, kvSet, kvGet, parseDay } from './forecast.js';
 import { SETTINGS_SQL, getSettings, settingsCard, welcomeCard, analyze } from './settings.js';
 
@@ -22,7 +23,7 @@ const SCHEMA = [
 ];
 SCHEMA.push(`CREATE TABLE IF NOT EXISTS reminders (id INTEGER PRIMARY KEY AUTOINCREMENT, hh TEXT, user TEXT, date TEXT, day INTEGER, hour INTEGER, text TEXT, active INTEGER DEFAULT 1)`);
 SCHEMA.push(SETTINGS_SQL, ...FORECAST_SQL);
-const MIGRATE = [`ALTER TABLE tx ADD COLUMN debt INTEGER`];
+const MIGRATE = [`ALTER TABLE tx ADD COLUMN debt INTEGER`, `ALTER TABLE tx ADD COLUMN ref TEXT`];
 const M = `user IN (SELECT user FROM members WHERE hh=?)`;
 
 const CATS = [
@@ -176,6 +177,7 @@ const HELP = [
   '• สรุปเดือนนี้: สรุป',
   '• ลบรายการล่าสุด: ลบ',
   '• 10 รายการล่าสุด: รายการ',
+  '• ส่งรูปสลิป/ใบเสร็จ/บิล 📷 บอทอ่านและบันทึกให้ (กดแก้ได้)',
   '',
   'เงินพอไหม 💰',
   '• บอกเงินที่มี: เงินตอนนี้ 3500',
@@ -223,7 +225,7 @@ const C = { ink: '#10233F', muted: '#6B7A90', out: '#2D6FD6', in: '#1E9E7A', lin
 const kv = (k, v) => ({ type: 'box', layout: 'horizontal', contents: [
   { type: 'text', text: k, size: 'sm', color: C.muted, flex: 2 },
   { type: 'text', text: v, size: 'sm', color: C.ink, align: 'end', flex: 5, wrap: true }] });
-export function txCard(t, todayOut) {
+export function txCard(t, todayOut, opt = {}) {
   const isIn = t.kind === 'in', col = isIn ? C.in : C.out;
   const d = bkk(t.ts);
   const when = `${d.getUTCDate()} ${TH_M[d.getUTCMonth()]} ${d.getUTCFullYear() + 543} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
@@ -231,7 +233,7 @@ export function txCard(t, todayOut) {
     type: 'bubble', size: 'kilo',
     body: { type: 'box', layout: 'vertical', spacing: 'md', paddingAll: '18px', contents: [
       { type: 'box', layout: 'horizontal', alignItems: 'center', contents: [
-        { type: 'text', text: '✅ จดแล้ว', weight: 'bold', color: C.in, size: 'md', flex: 1 },
+        { type: 'text', text: opt.title || '✅ จดแล้ว', weight: 'bold', color: C.in, size: 'md', flex: 1 },
         { type: 'box', layout: 'vertical', backgroundColor: col, cornerRadius: '12px', paddingStart: '10px', paddingEnd: '10px', paddingTop: '3px', paddingBottom: '3px', flex: 0,
           contents: [{ type: 'text', text: isIn ? 'รายรับ' : 'รายจ่าย', color: '#FFFFFF', size: 'xs', weight: 'bold' }] }] },
       { type: 'box', layout: 'horizontal', contents: [
@@ -239,9 +241,18 @@ export function txCard(t, todayOut) {
         { type: 'text', text: baht(t.amt), weight: 'bold', size: 'lg', color: col, align: 'end', flex: 2 }] },
       { type: 'separator', color: C.line },
       kv('หมวด', t.cat), kv('วันที่', when),
-      ...(todayOut != null ? [kv('วันนี้ใช้ไป', baht(todayOut))] : []) ] },
-    footer: { type: 'box', layout: 'horizontal', paddingAll: '10px', contents: [
-      { type: 'button', style: 'secondary', height: 'sm', action: { type: 'postback', label: '🗑 ลบรายการนี้', data: 'del=' + t.id, displayText: 'ลบ ' + t.note + ' ' + t.amt } }] } } };
+      ...(todayOut != null ? [kv('วันนี้ใช้ไป', baht(todayOut))] : []),
+      ...(opt.warn ? [{ type: 'text', text: opt.warn, size: 'xs', color: '#B4540A', wrap: true }] : []) ] },
+    footer: opt.edit ? { type: 'box', layout: 'vertical', spacing: 'sm', paddingAll: '10px', contents: [
+      { type: 'box', layout: 'horizontal', spacing: 'sm', contents: [
+        { type: 'button', style: 'secondary', height: 'sm', action: { type: 'postback', label: '✏️ แก้ยอด', data: 'edit=amt:' + t.id, displayText: 'แก้ยอด' } },
+        { type: 'button', style: 'secondary', height: 'sm', action: { type: 'postback', label: '✏️ แก้ชื่อ', data: 'edit=note:' + t.id, displayText: 'แก้ชื่อ' } }] },
+      { type: 'box', layout: 'horizontal', spacing: 'sm', contents: [
+        { type: 'button', style: 'secondary', height: 'sm', action: { type: 'postback', label: isIn ? '↔ เป็นรายจ่าย' : '↔ เป็นรายรับ', data: 'flip=' + t.id, displayText: isIn ? 'เปลี่ยนเป็นรายจ่าย' : 'เปลี่ยนเป็นรายรับ' } },
+        { type: 'button', style: 'secondary', height: 'sm', action: { type: 'postback', label: '🗑 ลบ', data: 'del=' + t.id, displayText: 'ลบ ' + t.note + ' ' + t.amt } }] }] }
+    : { type: 'box', layout: 'horizontal', paddingAll: '10px', contents: [
+      { type: 'button', style: 'secondary', height: 'sm', action: { type: 'postback', label: '🗑 ลบรายการนี้', data: 'del=' + t.id, displayText: 'ลบ ' + t.note + ' ' + t.amt } }] } },
+    ...(opt.edit && !isIn ? { quickReply: { items: ['กิน', 'เดินทาง', 'บ้าน', 'สัตว์เลี้ยง', 'สุขภาพ', 'บันเทิง', 'ช้อปปิ้ง', 'หนี้/ผ่อน', 'อื่นๆ'].filter((c) => c !== t.cat).map((c) => ({ type: 'action', action: { type: 'postback', label: 'หมวด' + c, data: 'cat=' + t.id + ':' + c, displayText: 'เปลี่ยนหมวดเป็น ' + c } })) } } : {}) };
 }
 
 // ---------- data ----------
@@ -611,6 +622,94 @@ async function line(env, path, payload) {
 const asMsg = (m) => typeof m === 'string' ? { type: 'text', text: m.slice(0, 4900) } : m;
 const reply = (env, token, m) => line(env, 'reply', { replyToken: token, messages: (Array.isArray(m) ? m : [m]).slice(0, 5).map(asMsg) });
 
+// ---------- รูปสลิป / ใบเสร็จ / บิล ----------
+export async function handleImage(env, user, msg, now) {
+  const me = await member(env, user), hh = me.hh, todayS = ymd(now);
+  let buf, mime = 'image/jpeg';
+  try {
+    const src = msg.contentProvider && msg.contentProvider.type === 'external' ? msg.contentProvider.originalContentUrl : `https://api-data.line.me/v2/bot/message/${msg.id}/content`;
+    const r = await fetch(src, { headers: src.includes('api-data.line.me') ? { Authorization: 'Bearer ' + (await token(env)) } : {} });
+    if (!r.ok) throw new Error('content ' + r.status);
+    mime = (r.headers.get('content-type') || mime).split(';')[0];
+    buf = await r.arrayBuffer();
+    if (buf.byteLength > 6e6) return 'รูปใหญ่เกินไป ลองแคปหน้าจอสลิปแล้วส่งใหม่นะ';
+  } catch (e) { console.log('img', e && e.message); return 'โหลดรูปไม่สำเร็จ ลองส่งใหม่อีกครั้งนะ'; }
+  let x;
+  try { x = cleanOcr(await readImage(env, buf, mime), todayS); }
+  catch (e) { console.log('ocr', e && e.message); return 'ตอนนี้อ่านรูปไม่ได้ 🙏 พิมพ์ยอดแทนก่อนนะ เช่น "ข้าว 55"'; }
+  if (x.type === 'other' || !(x.amount > 0)) return 'อ่านยอดเงินจากรูปนี้ไม่ออก 🙏 ลองส่งรูปที่ชัดขึ้น หรือพิมพ์ยอดแทน เช่น "ข้าว 55"';
+  if (x.ref) { const [dup] = await all(env, `SELECT id FROM tx WHERE ${M} AND ref=?`, hh, x.ref); if (dup) return 'สลิปนี้บันทึกไปแล้ว ✅ (เลขอ้างอิงเดียวกัน)'; }
+  const name = (x.payee || x.items || (x.type === 'bill' ? 'บิล' : 'รายการจากรูป')).slice(0, 40);
+  if (x.type === 'bill' && x.due && x.due >= todayS) {
+    await run(env, `INSERT INTO plans (hh, name, amt, date) VALUES (?,?,?,?)`, hh, name, x.amount, x.due);
+    const [p] = await all(env, `SELECT * FROM plans WHERE hh=? ORDER BY id DESC LIMIT 1`, hh);
+    return { type: 'flex', altText: `บิล ${name} ${baht(x.amount)} ครบกำหนด ${thDate(x.due)}`, contents: { type: 'bubble', size: 'kilo',
+      body: { type: 'box', layout: 'vertical', spacing: 'sm', paddingAll: '18px', contents: [
+        { type: 'text', text: '🧾 ใส่บิลในแผนจ่ายแล้ว', weight: 'bold', color: C.in },
+        { type: 'box', layout: 'horizontal', contents: [{ type: 'text', text: name, weight: 'bold', size: 'lg', color: C.ink, wrap: true, flex: 3 }, { type: 'text', text: baht(x.amount), weight: 'bold', size: 'lg', color: C.out, align: 'end', flex: 2 }] },
+        { type: 'text', text: `ครบกำหนด ${thDate(x.due)} · บอทจะนับรวมใน "พอไหม"`, size: 'sm', color: '#6B7A90', wrap: true }] },
+      footer: { type: 'box', layout: 'horizontal', spacing: 'sm', paddingAll: '10px', contents: [
+        { type: 'button', style: 'primary', color: '#2D6FD6', height: 'sm', action: { type: 'postback', label: '✅ จ่ายแล้ว', data: 'billpaid=' + p.id, displayText: 'จ่ายบิล ' + name + ' แล้ว' } },
+        { type: 'button', style: 'secondary', height: 'sm', action: { type: 'postback', label: '🗑 ลบ', data: 'billdel=' + p.id, displayText: 'ลบบิล ' + name } }] } } };
+  }
+  const kind = x.incoming ? 'in' : 'out', cat = kind === 'in' ? 'รายรับ' : x.category;
+  const ts = Date.parse(`${x.date}T${x.time ? x.time.padStart(5, '0') : '12:00'}:00+07:00`) || Date.now();
+  const [same] = await all(env, `SELECT note FROM tx WHERE ${M} AND date=? AND amt=? AND kind=?`, hh, x.date, x.amount, kind);
+  await run(env, `INSERT INTO tx (user, ts, date, kind, amt, note, cat, ref) VALUES (?,?,?,?,?,?,?,?)`, user, ts, x.date, kind, x.amount, name, cat, x.ref);
+  const [t] = await all(env, `SELECT * FROM tx WHERE user=? ORDER BY id DESC LIMIT 1`, user);
+  return txCard(t, null, { title: '📷 บันทึกจากรูปแล้ว', edit: true, warn: same ? `⚠️ วันนั้นมี "${same.note}" ยอดเท่ากันอยู่แล้ว ถ้าซ้ำกดลบได้เลย` : 'อ่านผิดตรงไหน กดแก้ได้ · เปลี่ยนหมวดกดปุ่มด้านล่าง' });
+}
+
+export async function editPostback(env, user, data, now) {
+  const me = await member(env, user), hh = me.hh;
+  let m;
+  if ((m = data.match(/^billpaid=(\d+)$/))) {
+    const [p] = await all(env, `SELECT * FROM plans WHERE id=? AND hh=? AND active=1`, +m[1], hh);
+    if (!p) return 'บิลนี้จัดการไปแล้ว';
+    await run(env, `UPDATE plans SET active=0 WHERE id=?`, p.id);
+    await run(env, `INSERT INTO tx (user, ts, date, kind, amt, note, cat) VALUES (?,?,?,?,?,?,?)`, user, Date.now(), ymd(now), 'out', p.amt, p.name, guessCat(p.name));
+    const [t] = await all(env, `SELECT * FROM tx WHERE user=? ORDER BY id DESC LIMIT 1`, user);
+    return txCard(t, null, { title: '✅ จ่ายบิลแล้ว', edit: true });
+  }
+  if ((m = data.match(/^billdel=(\d+)$/))) { await run(env, `UPDATE plans SET active=0 WHERE id=? AND hh=?`, +m[1], hh); return '🗑️ ลบบิลออกจากแผนแล้ว'; }
+  const id = +(data.match(/=(?:\w+:)?(\d+)/) || [])[1];
+  const [t] = await all(env, `SELECT * FROM tx WHERE id=? AND ${M}`, id, hh);
+  if (!t) return 'รายการนี้ถูกลบไปแล้ว';
+  if ((m = data.match(/^edit=(amt|note):/))) {
+    await kvSet(env, run, 'await:' + user, JSON.stringify({ id, f: m[1], exp: Date.now() + 10 * 60000 }));
+    return m[1] === 'amt' ? `พิมพ์ยอดที่ถูกต้องมาได้เลย (ตอนนี้ ${baht(t.amt)})` : `พิมพ์ชื่อรายการใหม่มาได้เลย (ตอนนี้ "${t.note}")`;
+  }
+  if (data.startsWith('flip=')) {
+    const kind = t.kind === 'in' ? 'out' : 'in';
+    await run(env, `UPDATE tx SET kind=?, cat=? WHERE id=?`, kind, kind === 'in' ? 'รายรับ' : guessCat(t.note), id);
+  }
+  if ((m = data.match(/^cat=\d+:(.+)$/))) await run(env, `UPDATE tx SET cat=? WHERE id=?`, m[1].slice(0, 20), id);
+  const [u] = await all(env, `SELECT * FROM tx WHERE id=?`, id);
+  return txCard(u, null, { title: '✏️ แก้แล้ว', edit: true });
+}
+
+export async function awaitedEdit(env, user, text, now) {
+  const raw = await kvGet(env, all, 'await:' + user);
+  if (!raw) return null;
+  const a = JSON.parse(raw);
+  await run(env, `DELETE FROM kv WHERE k=?`, 'await:' + user);
+  if (a.exp < Date.now()) return null;
+  const me = await member(env, user);
+  const [t] = await all(env, `SELECT * FROM tx WHERE id=? AND ${M}`, a.id, me.hh);
+  if (!t) return null;
+  const v = text.trim();
+  if (a.f === 'amt') {
+    const n = parseFloat(v.replace(/[,฿บาท\s]/g, ''));
+    if (!(n > 0) || !/^[\d,.\s฿บาท]+$/.test(v)) return null; // ไม่ใช่ตัวเลข ถือว่าเป็นคำสั่งปกติ
+    await run(env, `UPDATE tx SET amt=? WHERE id=?`, n, t.id);
+  } else {
+    if (!v || v.length > 60) return null;
+    await run(env, `UPDATE tx SET note=? WHERE id=?`, v, t.id);
+  }
+  const [u] = await all(env, `SELECT * FROM tx WHERE id=?`, t.id);
+  return txCard(u, null, { title: '✏️ แก้แล้ว', edit: true });
+}
+
 export async function setPostback(env, user, pb) {
   const me = await member(env, user), hh = me.hh;
   await getSettings(env, all, run, hh);
@@ -684,9 +783,9 @@ function limited(ip) { // จำกัด 120 ครั้งต่อนาท�
 }
 const PRIVACY_HTML = `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>นโยบายความเป็นส่วนตัว · Ngern Rao</title>
 <style>body{font-family:-apple-system,system-ui,sans-serif;max-width:680px;margin:0 auto;padding:24px 20px 60px;color:#10233F;line-height:1.7}h1{font-size:24px}h2{font-size:18px;margin-top:28px}li{margin:4px 0}.s{color:#6B7A90;font-size:14px}</style></head><body>
-<h1>นโยบายความเป็นส่วนตัว Ngern Rao</h1><p class="s">ปรับปรุงล่าสุด 23 ธันวาคม 2569 · ผู้ให้บริการ: วริศรา (ผู้พัฒนา Ngern Rao)</p>
-<h2>เราเก็บอะไร</h2><ul><li>รหัสผู้ใช้ LINE และชื่อที่แสดงใน LINE (เพื่อรู้ว่าข้อความมาจากใคร)</li><li>สิ่งที่คุณพิมพ์ให้บอทบันทึก: รายรับรายจ่าย บิล หนี้ รายรับประจำ เงินที่มีตอนนี้ การเตือน และการตั้งค่า</li><li>ชื่อที่สมาชิกในบ้านใส่ตอนเข้าร่วมผ่านลิงก์ชวน</li></ul>
-<h2>เราไม่เก็บ</h2><ul><li>รหัสผ่าน เลขบัญชี หรือข้อมูลเข้าแอปธนาคาร</li><li>อีเมล สลิป หรือรูปภาพ</li><li>เบอร์โทรหรือเลขบัตรประชาชน</li></ul>
+<h1>นโยบายความเป็นส่วนตัว Ngern Rao</h1><p class="s">ปรับปรุงล่าสุด 23 ธันวาคม 2569 (เพิ่มการอ่านรูป) · ผู้ให้บริการ: วริศรา (ผู้พัฒนา Ngern Rao)</p>
+<h2>เราเก็บอะไร</h2><ul><li>รหัสผู้ใช้ LINE และชื่อที่แสดงใน LINE (เพื่อรู้ว่าข้อความมาจากใคร)</li><li>สิ่งที่คุณพิมพ์ให้บอทบันทึก: รายรับรายจ่าย บิล หนี้ รายรับประจำ เงินที่มีตอนนี้ แผนจ่าย การเตือน และการตั้งค่า</li><li>ข้อมูลที่อ่านได้จากรูปสลิป ใบเสร็จ หรือบิลที่คุณส่งมา: ยอดเงิน วันที่ เวลา ชื่อร้านหรือผู้รับ และเลขอ้างอิงรายการ (ใช้กันบันทึกซ้ำ)</li><li>ชื่อที่สมาชิกในบ้านใส่ตอนเข้าร่วมผ่านลิงก์ชวน</li></ul>
+<h2>เราไม่เก็บ</h2><ul><li>รหัสผ่าน เลขบัญชี หรือข้อมูลเข้าแอปธนาคาร</li><li>ตัวรูปภาพ: รูปที่ส่งมาถูกส่งให้ระบบ AI ของ Cloudflare (Workers AI) อ่านตัวเลข แล้วไม่เก็บรูปไว้</li><li>เลขบัญชีที่อยู่ในสลิป และอีเมลของคุณ</li><li>เบอร์โทรหรือเลขบัตรประชาชน</li></ul>
 <h2>ใช้ข้อมูลทำอะไร</h2><p>เพื่อแสดงสรุป คำนวณว่าเงินพอไหม ส่งการเตือนที่คุณตั้ง และวิเคราะห์การใช้เงินให้คุณเท่านั้น เราไม่ขาย ไม่แชร์ให้บุคคลอื่น และไม่ใช้ยิงโฆษณาหรือเสนอสินเชื่อ</p>
 <h2>ใครเห็นข้อมูล</h2><p>คุณและคนที่คุณชวนเข้าบ้านเดียวกันเท่านั้น ลิงก์แอปมีรหัสเฉพาะตัว ถ้าคิดว่าลิงก์หลุด พิมพ์ "รีเซ็ตลิงก์" ในแชทเพื่อเปลี่ยนใหม่</p>
 <h2>เก็บที่ไหน</h2><p>ฐานข้อมูล Cloudflare D1 ผ่านการเชื่อมต่อแบบเข้ารหัส (HTTPS) ข้อความรับส่งผ่านระบบของ LINE</p>
@@ -733,6 +832,12 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === 'GET' && url.pathname === '/setup-richmenu') return new Response(await setupMenu(env));
+    if (url.pathname === '/debug/ocr' && url.searchParams.get('k') === 'e15ce20a4410467e') { // ชั่วคราว ทดสอบอ่านรูป
+      const r = await fetch('https://raw.githubusercontent.com/warisarakwang-hash/China-trip/main/linebot/test-slip.jpg');
+      const buf = await r.arrayBuffer(); const out = {};
+      try { out.raw = await readImage(env, buf); out.clean = cleanOcr(out.raw, ymd(bkk())); } catch (e) { out.err = String(e && e.message); }
+      return Response.json(out);
+    }
     if (url.pathname === '/privacy') return new Response(PRIVACY_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
     if (url.pathname.startsWith('/api/') && limited(req.headers.get('cf-connecting-ip') || 'x')) return Response.json({ error: 'ใช้งานถี่เกินไป รอสักครู่แล้วลองใหม่' }, { status: 429 });
     if (url.pathname === '/liff') return new Response(LIFF_HTML.replace('__LIFF_ID__', env.LIFF_ID || ''), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
@@ -785,7 +890,7 @@ export default {
           let name;
           const [known] = await (async () => { await ensure(env); return all(env, `SELECT 1 FROM members WHERE user=?`, user); })();
           if (!known) { try { const pr = await fetch('https://api.line.me/v2/bot/profile/' + user, { headers: { Authorization: 'Bearer ' + (await token(env)) } }); if (pr.ok) name = (await pr.json()).displayName; } catch (e) {} }
-          let out = await handle(env, user, ev.message.text, bkk(), name);
+          let out = (await awaitedEdit(env, user, ev.message.text, bkk())) || await handle(env, user, ev.message.text, bkk(), name);
           if (out && out.invite) {
             const me = await member(env, user), link = await inviteLink(env, me.hh, new URL(req.url).origin);
             out = { type: 'flex', altText: 'ลิงก์ชวนคนในบ้าน', contents: { type: 'bubble', size: 'kilo',
@@ -798,7 +903,7 @@ export default {
           if (out && out.privacy) out = { type: 'flex', altText: 'ข้อมูลและความเป็นส่วนตัว', contents: { type: 'bubble', size: 'kilo',
               body: { type: 'box', layout: 'vertical', spacing: 'sm', paddingAll: '18px', contents: [
                 { type: 'text', text: '🔒 ข้อมูลของคุณ', weight: 'bold', color: '#10233F' },
-                { type: 'text', text: 'เก็บเฉพาะที่คุณพิมพ์เอง ไม่ขอรหัสธนาคาร ไม่อ่านอีเมลหรือสลิป ไม่ขายหรือส่งต่อข้อมูล ไม่มีโฆษณาสินเชื่อ', size: 'sm', color: '#6B7A90', wrap: true },
+                { type: 'text', text: 'เก็บเฉพาะที่คุณพิมพ์หรือส่งมาเอง ไม่ขอรหัสธนาคาร ไม่อ่านอีเมล รูปสลิปใช้อ่านตัวเลขแล้วทิ้ง ไม่เก็บรูปและเลขบัญชี ไม่ขายหรือส่งต่อข้อมูล ไม่มีโฆษณาสินเชื่อ', size: 'sm', color: '#6B7A90', wrap: true },
                 { type: 'text', text: 'ลบทุกอย่าง: ลบข้อมูลทั้งหมด\nเปลี่ยนลิงก์แอป: รีเซ็ตลิงก์', size: 'sm', color: '#10233F', wrap: true }] },
               footer: { type: 'box', layout: 'vertical', paddingAll: '10px', contents: [appButton(new URL(req.url).origin + '/privacy', 'อ่านนโยบายฉบับเต็ม')] } } };
           if (out && out.app) {
@@ -821,7 +926,12 @@ export default {
           await reply(env, ev.replyToken, out);
         }
         else if (ev.type === 'postback' && /^del=\d+$/.test(ev.postback.data)) await reply(env, ev.replyToken, await delTx(env, user, ev.postback.data.slice(4)));
-        else if (ev.type === 'message') await reply(env, ev.replyToken, 'ตอนนี้ยังอ่านรูปสลิปไม่ได้ 🙏 พิมพ์ยอดแทนนะ เช่น "ข้าว 55"');
+        else if (ev.type === 'message' && ev.message.type === 'image') {
+          await fetch('https://api.line.me/v2/bot/chat/loading/start', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (await token(env)) }, body: JSON.stringify({ chatId: user, loadingSeconds: 20 }) }).catch(() => {});
+          await reply(env, ev.replyToken, await handleImage(env, user, ev.message, bkk()));
+        }
+        else if (ev.type === 'postback' && /^(edit|flip|cat|billpaid|billdel)=/.test(ev.postback.data)) await reply(env, ev.replyToken, await editPostback(env, user, ev.postback.data, bkk()));
+        else if (ev.type === 'message') await reply(env, ev.replyToken, 'ส่งได้ทั้งข้อความ เช่น "ข้าว 55" หรือรูปสลิป/ใบเสร็จ/บิล 📷');
       } catch (e) {
         console.log('error', e && e.stack);
         await reply(env, ev.replyToken, 'ขอโทษ ระบบมีปัญหา ลองใหม่อีกครั้งนะ');
