@@ -4,6 +4,7 @@
 // Binding: DB (D1)
 
 import { APP_HTML, JOIN_HTML } from './app.js';
+import { SETTINGS_SQL, getSettings, settingsCard, welcomeCard, analyze } from './settings.js';
 
 const TZ_OFFSET = 7 * 3600 * 1000; // Asia/Bangkok
 const REMIND_DAYS = 3;
@@ -19,6 +20,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS debts (id INTEGER PRIMARY KEY AUTOINCREMENT, hh TEXT, name TEXT, bal REAL, start REAL, minpay REAL, day INTEGER, active INTEGER DEFAULT 1)`,
 ];
 SCHEMA.push(`CREATE TABLE IF NOT EXISTS reminders (id INTEGER PRIMARY KEY AUTOINCREMENT, hh TEXT, user TEXT, date TEXT, day INTEGER, hour INTEGER, text TEXT, active INTEGER DEFAULT 1)`);
+SCHEMA.push(SETTINGS_SQL);
 const MIGRATE = [`ALTER TABLE tx ADD COLUMN debt INTEGER`];
 const M = `user IN (SELECT user FROM members WHERE hh=?)`;
 
@@ -62,6 +64,11 @@ export function parse(text) {
 function parse1(t) {
   const low = t.toLowerCase();
   if (/^(ช่วย|help|วิธีใช้|เมนู|\?)$/.test(low)) return { cmd: 'help' };
+  if (/^(ตั้งค่า|ตั้งค่าเตือน|setting|settings)$/.test(low)) return { cmd: 'settings' };
+  if (/^(เริ่ม|เริ่มต้น|start|สวัสดี|หวัดดี)$/.test(low)) return { cmd: 'welcome' };
+  if (/^ตั้งค่าเสร็จแล้ว$/.test(low)) return { cmd: 'setdone' };
+  if (/^(วิเคราะห์|วิเคราะห์การใช้เงิน|สรุปสัปดาห์|วิเคราะห์\s*สัปดาห์)$/.test(low)) return { cmd: 'analyze', days: 7 };
+  if (/^(วิเคราะห์\s*เดือน|สรุปวิเคราะห์เดือน)$/.test(low)) return { cmd: 'analyze', days: 30 };
   if (/^(วันนี้|today)$/.test(low)) return { cmd: 'today' };
   if (/^(สรุป|เดือนนี้|summary)$/.test(low)) return { cmd: 'summary' };
   if (/^(บิล|bills?)$/.test(low)) return { cmd: 'bills' };
@@ -150,6 +157,7 @@ const HELP = [
   '• สรุปเดือนนี้: สรุป',
   '• ลบรายการล่าสุด: ลบ',
   '• 10 รายการล่าสุด: รายการ',
+  '• วิเคราะห์การใช้เงิน: วิเคราะห์ (หรือ วิเคราะห์ เดือน)',
   '',
   'บิลรายเดือน',
   '• ตั้งบิล: บิล ค่าเน็ต 590 วันที่ 5',
@@ -170,7 +178,7 @@ const HELP = [
   'การเตือน',
   '• เตือน พรุ่งนี้ 9:00 จ่ายพี่ไบร์ท 2000',
   '• เตือน ทุกวันที่ 5 จ่ายค่าเน็ต',
-  '• เตือนจดตอนเย็น: เตือนจด เปิด',
+  '• ตั้งเวลาเตือนบิล/เตือนจด/สรุป: ตั้งค่า',
   '• ดู/ลบการเตือน: เตือน',
   '',
   'ทุกเช้า 7 โมง บอทจะเตือนบิลและหนี้ที่ถึงกำหนดภายใน 3 วัน',
@@ -263,6 +271,14 @@ export async function handle(env, user, text, now = bkk(), name) {
   const nm = async (u) => { if (!many) return ''; const [m] = await all(env, `SELECT name FROM members WHERE user=?`, u); return m ? ` (${m.name})` : ''; };
   switch (c.cmd) {
     case 'help': return HELP;
+    case 'welcome': return [welcomeCard(me.name)];
+    case 'settings': { const st = await getSettings(env, all, run, hh); return [settingsCard(st)]; }
+    case 'setdone': {
+      const st = await getSettings(env, all, run, hh); await run(env, `UPDATE settings SET onboarded=1 WHERE user=?`, hh);
+      const h2 = (h) => String(h).padStart(2, '0') + ':00';
+      return ['✅ ตั้งค่าเรียบร้อย', '', `🧾 เตือนบิล/หนี้: ${st.bill_on ? h2(st.bill_hour) : 'ปิด'}`, `✍️ เตือนจด: ${st.nudge_on ? h2(st.nudge_hour) : 'ปิด'}`, `📊 สรุปวิเคราะห์: ${st.report_on ? 'วันอาทิตย์ ' + h2(st.report_hour) : 'ปิด'}`, '', 'เริ่มจดรายการแรกได้เลย เช่น "ข้าว 55"', 'เปลี่ยนทีหลังพิมพ์ "ตั้งค่า"'].join('\n');
+    }
+    case 'analyze': return await analyze(env, all, M, hh, now, { days: c.days, label: c.days === 7 ? '7 วันที่ผ่านมา' : '30 วันที่ผ่านมา' });
     case 'howlog': return '✍️ พิมพ์ชื่อรายการตามด้วยยอดได้เลย\n\nรายจ่าย: ข้าว 55\nรายรับ: +3000 เงินเดือน\nระบุหมวดเอง: ของขวัญ 300 #ให้คนอื่น';
     case 'howbill': return '🧾 ตั้งบิลรายเดือน พิมพ์แบบนี้\n\nบิล ค่าเน็ต 590 วันที่ 5\n\nบอทจะเตือนตอน 7 โมงเช้าเมื่อใกล้ถึงวัน จ่ายแล้วพิมพ์ "จ่าย ค่าเน็ต"';
     case 'list': {
@@ -375,10 +391,10 @@ export async function handle(env, user, text, now = bkk(), name) {
     }
     case 'reminders': {
       const rs = await all(env, `SELECT * FROM reminders WHERE hh=? AND active=1 AND (day IS NOT NULL OR date>=?) ORDER BY COALESCE(date,'9999'), day, hour`, hh, date);
-      const [nd] = await all(env, `SELECT v FROM kv WHERE k=?`, 'nudge:' + hh);
-      const lines = ['⏰ การเตือน', '', '• บิลและหนี้ เตือนอัตโนมัติ 7:00 ก่อนถึงกำหนด 3 วัน', `• เตือนจดรายการตอน 20:00 ถ้าวันนั้นยังไม่ได้จด: ${nd && nd.v === '1' ? 'เปิด' : 'ปิด'}`];
+      const st = await getSettings(env, all, run, hh), h2 = (h) => String(h).padStart(2, '0') + ':00';
+      const lines = ['⏰ การเตือน', '', `• บิลและหนี้ (ก่อนถึงกำหนด 3 วัน): ${st.bill_on ? h2(st.bill_hour) : 'ปิด'}`, `• เตือนจดรายการ: ${st.nudge_on ? h2(st.nudge_hour) : 'ปิด'}`, `• สรุปวิเคราะห์ทุกวันอาทิตย์: ${st.report_on ? h2(st.report_hour) : 'ปิด'}`, 'เปลี่ยนเวลา/เปิดปิด พิมพ์ "ตั้งค่า"'];
       if (rs.length) lines.push('', 'ที่ตั้งไว้เอง', ...rs.map((r, i) => `${i + 1}. ${r.text} · ${r.day ? 'ทุกวันที่ ' + r.day : thDate(r.date)} ${String(r.hour).padStart(2, '0')}:00`), '', 'ลบพิมพ์ "ลบเตือน 1"');
-      lines.push('', 'ตั้งเตือนเอง เช่น', 'เตือน พรุ่งนี้ 9:00 จ่ายพี่ไบร์ท 2000', 'เตือน 27/12 โอนค่าบ้าน', 'เตือน ทุกวันที่ 5 จ่ายค่าเน็ต', '', 'เปิด/ปิดเตือนจดตอนเย็น: "เตือนจด เปิด"');
+      lines.push('', 'ตั้งเตือนเอง เช่น', 'เตือน พรุ่งนี้ 9:00 จ่ายพี่ไบร์ท 2000', 'เตือน 27/12 โอนค่าบ้าน', 'เตือน ทุกวันที่ 5 จ่ายค่าเน็ต');
       return lines.join('\n');
     }
     case 'delrem': {
@@ -389,8 +405,8 @@ export async function handle(env, user, text, now = bkk(), name) {
       return `🗑️ ลบการเตือน "${r.text}" แล้ว`;
     }
     case 'nudge': {
-      await run(env, `INSERT OR REPLACE INTO kv (k, v, exp) VALUES (?, ?, 0)`, 'nudge:' + hh, c.on ? '1' : '0');
-      return c.on ? '🔔 เปิดแล้ว ถ้าวันไหนยังไม่ได้จดรายการ บอทจะทักตอน 20:00' : '🔕 ปิดเตือนจดตอนเย็นแล้ว';
+      const st = await getSettings(env, all, run, hh); await run(env, `UPDATE settings SET nudge_on=? WHERE user=?`, c.on ? 1 : 0, hh);
+      return c.on ? `🔔 เปิดแล้ว ถ้าวันไหนยังไม่ได้จดรายการ บอทจะทักตอน ${String(st.nudge_hour).padStart(2, '0')}:00` : '🔕 ปิดเตือนจดแล้ว';
     }
     case 'rename': {
       await run(env, `UPDATE members SET name=? WHERE user=?`, c.name, user);
@@ -477,7 +493,21 @@ async function line(env, path, payload) {
   if (!r.ok) console.log('LINE', path, r.status, await r.text());
 }
 const asMsg = (m) => typeof m === 'string' ? { type: 'text', text: m.slice(0, 4900) } : m;
-const reply = (env, token, m) => line(env, 'reply', { replyToken: token, messages: [asMsg(m)] });
+const reply = (env, token, m) => line(env, 'reply', { replyToken: token, messages: (Array.isArray(m) ? m : [m]).slice(0, 5).map(asMsg) });
+
+export async function setPostback(env, user, pb) {
+  const me = await member(env, user), hh = me.hh;
+  await getSettings(env, all, run, hh);
+  const ok = ['bill', 'nudge', 'report'];
+  let m;
+  if ((m = pb.data.match(/^set=(\w+)_on:([01])$/)) && ok.includes(m[1])) await run(env, `UPDATE settings SET ${m[1]}_on=? WHERE user=?`, +m[2], hh);
+  else if ((m = pb.data.match(/^time=(\w+)$/)) && ok.includes(m[1]) && pb.params && pb.params.time) {
+    const h = +pb.params.time.slice(0, 2);
+    await run(env, `UPDATE settings SET ${m[1]}_hour=?, ${m[1]}_on=1 WHERE user=?`, h, hh);
+  }
+  const st = await getSettings(env, all, run, hh);
+  return [settingsCard(st)];
+}
 
 async function sign(env, user) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.LINE_CHANNEL_SECRET + ':app'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -581,7 +611,13 @@ export default {
       const user = ev.source && ev.source.userId;
       if (!user || !ev.replyToken) continue;
       try {
-        if (ev.type === 'follow') await reply(env, ev.replyToken, 'สวัสดี 👋 บอทช่วยจดรายรับรายจ่ายและเตือนบิล\n\n' + HELP);
+        if (ev.type === 'follow') {
+          await ensure(env);
+          let name; try { const pr = await fetch('https://api.line.me/v2/bot/profile/' + user, { headers: { Authorization: 'Bearer ' + (await token(env)) } }); if (pr.ok) name = (await pr.json()).displayName; } catch (e) {}
+          const me = await member(env, user, name); await getSettings(env, all, run, me.hh);
+          await reply(env, ev.replyToken, welcomeCard(me.name));
+        }
+        else if (ev.type === 'postback' && /^(set|time)=/.test(ev.postback.data)) await reply(env, ev.replyToken, await setPostback(env, user, ev.postback));
         else if (ev.type === 'message' && ev.message.type === 'text') {
           let name;
           const [known] = await (async () => { await ensure(env); return all(env, `SELECT 1 FROM members WHERE user=?`, user); })();
@@ -602,6 +638,8 @@ export default {
               body: { type: 'box', layout: 'vertical', paddingAll: '18px', contents: [{ type: 'text', text: out, wrap: true, size: 'sm', color: '#10233F' }] },
               footer: { type: 'box', layout: 'vertical', paddingAll: '10px', contents: [appButton(link, '📱 ดูกราฟและรายการทั้งหมด')] } } };
           }
+          const me2 = await member(env, user), st2 = await getSettings(env, all, run, me2.hh);
+          if (!st2.onboarded && !Array.isArray(out)) { await run(env, `UPDATE settings SET onboarded=1 WHERE user=?`, me2.hh); out = [out, welcomeCard(me2.name)]; }
           await reply(env, ev.replyToken, out);
         }
         else if (ev.type === 'postback' && /^del=\d+$/.test(ev.postback.data)) await reply(env, ev.replyToken, await delTx(env, user, ev.postback.data.slice(4)));
@@ -627,21 +665,29 @@ export async function runHour(env, now) {
       for (const u of to) await push(u, '⏰ เตือน: ' + r.text);
       if (r.date) await run(env, `UPDATE reminders SET active=0 WHERE id=?`, r.id);
     }
-    // เตือนจดตอนเย็น
-    if (hour === 20) {
-      const on = await all(env, `SELECT substr(k,7) hh FROM kv WHERE k LIKE 'nudge:%' AND v='1'`);
-      for (const { hh } of on) {
-        const [c] = await all(env, `SELECT COUNT(*) n FROM tx WHERE ${M} AND date=?`, hh, today);
-        if (!c.n) for (const u of await lineMembers(hh)) await push(u, '🌙 วันนี้ยังไม่ได้จดรายจ่ายเลย ใช้อะไรไปบ้าง พิมพ์มาได้เลย เช่น "ข้าว 55"');
-      }
+    const SET = `SELECT s.*, s.user hh FROM settings s`;
+    const sets = await all(env, SET);
+    const byHh = Object.fromEntries(sets.map((x) => [x.hh, x]));
+    // เตือนจดรายการ
+    for (const st of sets) if (st.nudge_on && st.nudge_hour === hour) {
+      const [c] = await all(env, `SELECT COUNT(*) n FROM tx WHERE ${M} AND date=?`, st.hh, today);
+      if (!c.n) for (const u of await lineMembers(st.hh)) await push(u, '🌙 วันนี้ยังไม่ได้จดรายรับรายจ่ายเลย ใช้อะไรไปบ้าง พิมพ์มาได้เลย เช่น "ข้าว 55"\n(ปิดหรือเปลี่ยนเวลา พิมพ์ "ตั้งค่า")');
     }
-    if (hour !== 7) return;
+    // บิลและหนี้ใกล้ถึงกำหนด
     const hhs = await all(env, `SELECT DISTINCT user AS hh FROM bills WHERE active=1 UNION SELECT DISTINCT hh FROM debts WHERE active=1`);
     for (const { hh } of hhs) {
+      const st = byHh[hh] || { bill_on: 1, bill_hour: 7 };
+      if (!st.bill_on || st.bill_hour !== hour) continue;
       const text = await morning(env, hh);
-      if (!text) continue;
-      const to = (await membersOf(env, hh)).filter((m) => m.line).map((m) => m.user);
-      if (!to.length && !hh.startsWith('w_')) to.push(hh);
-      for (const u of to) await line(env, 'push', { to: u, messages: [{ type: 'text', text }] });
+      if (text) for (const u of await lineMembers(hh)) await push(u, text);
+    }
+    // สรุปวิเคราะห์: วันที่ 1 = ทั้งเดือนที่แล้ว, วันอาทิตย์ = 7 วัน
+    const d1 = now.getUTCDate() === 1, sun = now.getUTCDay() === 0;
+    if (d1 || sun) for (const st of sets) if (st.report_on && st.report_hour === hour) {
+      const [c] = await all(env, `SELECT COUNT(*) n FROM tx WHERE ${M} AND date>=?`, st.hh, ymd(new Date(now - 35 * 864e5)));
+      if (!c.n) continue;
+      const prevDays = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0)).getUTCDate();
+      const text = d1 ? await analyze(env, all, M, st.hh, now, { days: prevDays, end: 1, label: 'เดือนที่แล้ว' }) : await analyze(env, all, M, st.hh, now, { days: 7, label: 'สัปดาห์นี้' });
+      for (const u of await lineMembers(st.hh)) await push(u, text);
     }
 }
