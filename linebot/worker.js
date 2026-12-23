@@ -3,7 +3,7 @@
 // Secrets (ตั้งใน Cloudflare เอง): LINE_CHANNEL_SECRET, LINE_CHANNEL_ACCESS_TOKEN
 // Binding: DB (D1)
 
-import { APP_HTML } from './app.js';
+import { APP_HTML, JOIN_HTML } from './app.js';
 
 const TZ_OFFSET = 7 * 3600 * 1000; // Asia/Bangkok
 const REMIND_DAYS = 3;
@@ -15,7 +15,11 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS bills (id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT, name TEXT, amt REAL, day INTEGER, active INTEGER DEFAULT 1)`,
   `CREATE TABLE IF NOT EXISTS paid (bill INTEGER, ym TEXT, PRIMARY KEY (bill, ym))`,
   `CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT, exp INTEGER)`,
+  `CREATE TABLE IF NOT EXISTS members (user TEXT PRIMARY KEY, hh TEXT, name TEXT, line INTEGER, created INTEGER)`,
+  `CREATE TABLE IF NOT EXISTS debts (id INTEGER PRIMARY KEY AUTOINCREMENT, hh TEXT, name TEXT, bal REAL, start REAL, minpay REAL, day INTEGER, active INTEGER DEFAULT 1)`,
 ];
+const MIGRATE = [`ALTER TABLE tx ADD COLUMN debt INTEGER`];
+const M = `user IN (SELECT user FROM members WHERE hh=?)`;
 
 const CATS = [
   ['กิน', ['ข้าว', 'อาหาร', 'กาแฟ', 'ชา', 'ขนม', 'ก๋วยเตี๋ยว', 'ส้มตำ', 'ยำ', 'หมูกระทะ', 'ชาบู', 'สุกี้', 'น้ำดื่ม', 'น้ำเปล่า', 'เซเว่น', '7-11', 'linemen', 'line man', 'ไลน์แมน', 'grabfood', 'แกร็บฟู้ด', 'shopeefood', 'ช้อปปี้ฟู้ด', 'robinhood', 'บุฟเฟ่', 'มื้อ', 'กับข้าว']],
@@ -65,7 +69,19 @@ function parse1(t) {
   if (/^(ตั้งบิล|เพิ่มบิล)$/.test(low)) return { cmd: 'howbill' };
   if (/^(รายการ|ล่าสุด|list)$/.test(low)) return { cmd: 'list' };
   let m;
+  if (/^(หนี้|debts?)$/.test(low)) return { cmd: 'debts' };
+  if ((m = t.match(/^(?:ชื่อ|เปลี่ยนชื่อ)\s+(.{1,20})$/))) return { cmd: 'rename', name: m[1].trim() };
+  if (/^(เชิญ|invite|ชวน)$/.test(low)) return { cmd: 'invite' };
+  if (/^(สมาชิก|บ้าน)$/.test(low)) return { cmd: 'members' };
+  if (/^(ตั้งหนี้|เพิ่มหนี้)$/.test(low)) return { cmd: 'howdebt' };
   if ((m = t.match(/^ลบบิล\s+(.+)$/))) return { cmd: 'delbill', name: m[1].trim() };
+  if ((m = t.match(/^ลบหนี้\s+(.+)$/))) return { cmd: 'deldebt', name: m[1].trim() };
+  if ((m = t.match(new RegExp(`^จ่ายหนี้\\s+(.+?)\\s+${NUM}$`)))) return { cmd: 'paydebt', name: m[1].trim(), amt: num(m[2]) };
+  if ((m = t.match(new RegExp(`^หนี้\\s+(.+?)\\s+${NUM}(?:\\s+ขั้นต่ำ\\s*${NUM})?(?:\\s*(?:ทุก)?\\s*(?:วันที่|วัน|ที่)\\s*([0-9]{1,2}))?$`)))) {
+    const day = m[4] ? +m[4] : null;
+    if (day !== null && (day < 1 || day > 31)) return { cmd: 'error', msg: 'วันที่ต้องอยู่ระหว่าง 1–31' };
+    return { cmd: 'adddebt', name: m[1].trim(), bal: num(m[2]), minpay: m[3] ? num(m[3]) : 0, day };
+  }
   if ((m = t.match(new RegExp(`^บิล\\s+(.+?)\\s+${NUM}\\s*(?:ทุก)?\\s*(?:วันที่|วัน|ที่)\\s*([0-9]{1,2})$`)))) {
     const day = +m[3];
     if (day < 1 || day > 31) return { cmd: 'error', msg: 'วันที่ต้องอยู่ระหว่าง 1–31' };
@@ -103,7 +119,17 @@ const HELP = [
   '• ดูบิล: บิล',
   '• ลบบิล: ลบบิล ค่าเน็ต',
   '',
-  'ทุกเช้า 7 โมง บอทจะเตือนถ้ามีบิลถึงกำหนดภายใน 3 วัน',
+  'หนี้',
+  '• เพิ่มหนี้: หนี้ บัตร UOB 55000 ขั้นต่ำ 2000 วันที่ 5',
+  '• จ่ายหนี้: จ่ายหนี้ บัตร UOB 2000',
+  '• ดูหนี้: หนี้',
+  '',
+  'ใช้ด้วยกันทั้งบ้าน',
+  '• ชวนคนในบ้าน: เชิญ',
+  '• ดูสมาชิก: สมาชิก',
+  '• ตั้งชื่อตัวเอง: ชื่อ กวาง',
+  '',
+  'ทุกเช้า 7 โมง บอทจะเตือนบิลและหนี้ที่ถึงกำหนดภายใน 3 วัน',
 ].join('\n');
 
 // ---------- cards ----------
@@ -136,16 +162,39 @@ export function txCard(t, todayOut) {
 async function ensure(env) {
   if (env.__ready) return;
   await env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)));
+  for (const q of MIGRATE) { try { await env.DB.prepare(q).run(); } catch (e) { /* มีคอลัมน์แล้ว */ } }
   env.__ready = true;
 }
 const all = async (env, sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results || [];
 const run = (env, sql, ...a) => env.DB.prepare(sql).bind(...a).run();
 
-async function findBill(env, user, name) {
-  const bills = await all(env, `SELECT * FROM bills WHERE user=? AND active=1`, user);
-  const n = name.replace(/\s+/g, '').toLowerCase();
-  return bills.find((b) => b.name.replace(/\s+/g, '').toLowerCase() === n) || bills.find((b) => b.name.replace(/\s+/g, '').toLowerCase().includes(n));
+export async function member(env, user, name) {
+  await ensure(env);
+  let [m] = await all(env, `SELECT * FROM members WHERE user=?`, user);
+  if (!m) {
+    await run(env, `INSERT OR IGNORE INTO members (user, hh, name, line, created) VALUES (?,?,?,?,?)`, user, user, name || 'ฉัน', user.startsWith('w_') ? 0 : 1, Date.now());
+    [m] = await all(env, `SELECT * FROM members WHERE user=?`, user);
+  }
+  return m;
 }
+const membersOf = (env, hh) => all(env, `SELECT user, name, line FROM members WHERE hh=? ORDER BY created`, hh);
+const findBy = (rows, name) => { const n = name.replace(/\s+/g, '').toLowerCase(); const k = (r) => r.name.replace(/\s+/g, '').toLowerCase(); return rows.find((r) => k(r) === n) || rows.find((r) => k(r).includes(n)); };
+
+export async function debtStatus(env, hh, now = bkk()) {
+  const debts = await all(env, `SELECT * FROM debts WHERE hh=? AND active=1 ORDER BY bal DESC`, hh);
+  const k = ym(now), today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const out = [];
+  for (const d of debts) {
+    const [p] = await all(env, `SELECT COALESCE(SUM(amt),0) s FROM tx WHERE debt=? AND substr(date,1,7)=?`, d.id, k);
+    const due = d.day ? dueDate(d, now) : null;
+    out.push({ ...d, paidMonth: p.s, done: !d.minpay || p.s >= d.minpay, due: due && ymd(due), left: due ? Math.round((due - today) / 864e5) : null,
+      months: d.minpay > 0 ? Math.ceil(d.bal / d.minpay) : null });
+  }
+  return out;
+}
+
+async function findBill(env, hh, name) { return findBy(await all(env, `SELECT * FROM bills WHERE user=? AND active=1`, hh), name); }
+async function findDebt(env, hh, name) { return findBy(await all(env, `SELECT * FROM debts WHERE hh=? AND active=1`, hh), name); }
 
 function dueDate(bill, now) { // วันครบกำหนดของเดือนนี้
   const y = now.getUTCFullYear(), m = now.getUTCMonth();
@@ -162,19 +211,22 @@ export async function billStatus(env, user, now = bkk()) {
 const whenText = (left) => left === 0 ? 'วันนี้' : left === 1 ? 'พรุ่งนี้' : left > 0 ? `อีก ${left} วัน` : `เลยมา ${-left} วัน`;
 
 // ---------- commands ----------
-export async function handle(env, user, text, now = bkk()) {
-  await ensure(env);
-  await run(env, `INSERT OR IGNORE INTO users (id, created) VALUES (?, ?)`, user, Date.now());
+export async function handle(env, user, text, now = bkk(), name) {
+  const me = await member(env, user, name), hh = me.hh;
   const c = parse(text);
   const date = ymd(now);
+  const many = (await membersOf(env, hh)).length > 1;
+  const nm = async (u) => { if (!many) return ''; const [m] = await all(env, `SELECT name FROM members WHERE user=?`, u); return m ? ` (${m.name})` : ''; };
   switch (c.cmd) {
     case 'help': return HELP;
     case 'howlog': return '✍️ พิมพ์ชื่อรายการตามด้วยยอดได้เลย\n\nรายจ่าย: ข้าว 55\nรายรับ: +3000 เงินเดือน\nระบุหมวดเอง: ของขวัญ 300 #ให้คนอื่น';
     case 'howbill': return '🧾 ตั้งบิลรายเดือน พิมพ์แบบนี้\n\nบิล ค่าเน็ต 590 วันที่ 5\n\nบอทจะเตือนตอน 7 โมงเช้าเมื่อใกล้ถึงวัน จ่ายแล้วพิมพ์ "จ่าย ค่าเน็ต"';
     case 'list': {
-      const rows = await all(env, `SELECT * FROM tx WHERE user=? ORDER BY id DESC LIMIT 10`, user);
+      const rows = await all(env, `SELECT * FROM tx WHERE ${M} ORDER BY id DESC LIMIT 10`, hh);
       if (!rows.length) return 'ยังไม่มีรายการ ลองพิมพ์ "ข้าว 55"';
-      return ['🧾 10 รายการล่าสุด', ...rows.map((r) => `${thDate(r.date)}  ${r.kind === 'in' ? '＋' : '－'}${baht(r.amt)}  ${r.note}`)].join('\n');
+      const out = ['🧾 10 รายการล่าสุด'];
+      for (const r of rows) out.push(`${thDate(r.date)}  ${r.kind === 'in' ? '＋' : '－'}${baht(r.amt)}  ${r.note}${await nm(r.user)}`);
+      return out.join('\n');
     }
     case 'error': return c.msg;
     case 'unknown': return 'ไม่เข้าใจข้อความนี้ 🙏 ลองพิมพ์ เช่น "ข้าว 55" หรือพิมพ์ "ช่วย" เพื่อดูวิธีใช้';
@@ -183,84 +235,144 @@ export async function handle(env, user, text, now = bkk()) {
       const ts = now.getTime() - TZ_OFFSET;
       await run(env, `INSERT INTO tx (user, ts, date, kind, amt, note, cat) VALUES (?,?,?,?,?,?,?)`, user, ts, date, c.kind, c.amt, c.note, c.cat);
       const [t] = await all(env, `SELECT * FROM tx WHERE user=? ORDER BY id DESC LIMIT 1`, user);
-      const [s] = await all(env, `SELECT COALESCE(SUM(CASE WHEN kind='out' THEN amt END),0) o FROM tx WHERE user=? AND date=?`, user, date);
+      const [s] = await all(env, `SELECT COALESCE(SUM(CASE WHEN kind='out' THEN amt END),0) o FROM tx WHERE ${M} AND date=?`, hh, date);
       return txCard(t, s.o);
     }
     case 'undo': {
       const [last] = await all(env, `SELECT * FROM tx WHERE user=? ORDER BY id DESC LIMIT 1`, user);
       if (!last) return 'ยังไม่มีรายการให้ลบ';
-      await run(env, `DELETE FROM tx WHERE id=?`, last.id);
-      if (last.bill) await run(env, `DELETE FROM paid WHERE bill=? AND ym=?`, last.bill, last.date.slice(0, 7));
+      await undoTx(env, last);
       return `🗑️ ลบแล้ว: ${last.kind === 'in' ? 'รับ' : 'จ่าย'} ${baht(last.amt)} · ${last.note} (${thDate(last.date)})`;
     }
     case 'today': {
-      const rows = await all(env, `SELECT * FROM tx WHERE user=? AND date=? ORDER BY id`, user, date);
+      const rows = await all(env, `SELECT * FROM tx WHERE ${M} AND date=? ORDER BY id`, hh, date);
       const o = rows.filter((r) => r.kind === 'out').reduce((a, r) => a + r.amt, 0), i = rows.filter((r) => r.kind === 'in').reduce((a, r) => a + r.amt, 0);
-      const due = (await billStatus(env, user, now)).filter((b) => !b.paid && b.left <= REMIND_DAYS);
+      const due = await dueSoon(env, hh, now);
       const lines = [`📅 วันนี้ ${thDate(date)}`];
-      lines.push(rows.length ? rows.map((r) => `${r.kind === 'in' ? '＋' : '－'} ${baht(r.amt)} ${r.note}`).join('\n') : 'ยังไม่มีรายการ');
+      if (!rows.length) lines.push('ยังไม่มีรายการ');
+      for (const r of rows) lines.push(`${r.kind === 'in' ? '＋' : '－'} ${baht(r.amt)} ${r.note}${await nm(r.user)}`);
       lines.push(`รวมจ่าย ${baht(o)}` + (i ? ` · รับ ${baht(i)}` : ''));
-      if (due.length) lines.push('', '⏰ บิลที่ใกล้ถึง', ...due.map((b) => `• ${b.name} ${baht(b.amt)} · ${whenText(b.left)}`));
+      if (due.length) lines.push('', '⏰ ต้องจ่ายเร็ว ๆ นี้', ...due.map((b) => `• ${b.name} ${baht(b.amt)} · ${whenText(b.left)}`));
       return lines.join('\n');
     }
     case 'summary': {
       const k = ym(now);
-      const rows = await all(env, `SELECT kind, cat, SUM(amt) s FROM tx WHERE user=? AND substr(date,1,7)=? GROUP BY kind, cat ORDER BY s DESC`, user, k);
+      const rows = await all(env, `SELECT kind, cat, SUM(amt) s FROM tx WHERE ${M} AND substr(date,1,7)=? GROUP BY kind, cat ORDER BY s DESC`, hh, k);
       const out = rows.filter((r) => r.kind === 'out'), inn = rows.filter((r) => r.kind === 'in');
       const O = out.reduce((a, r) => a + r.s, 0), I = inn.reduce((a, r) => a + r.s, 0);
-      const bills = await billStatus(env, user, now), left = bills.filter((b) => !b.paid);
+      const bills = await billStatus(env, hh, now), left = bills.filter((b) => !b.paid), debts = await debtStatus(env, hh, now);
       const lines = [`📊 สรุป ${TH_M[now.getUTCMonth()]} ${now.getUTCFullYear() + 543}`, `รับ ${baht(I)} · จ่าย ${baht(O)}`, `คงเหลือ ${baht(I - O)}`];
       if (out.length) lines.push('', 'จ่ายตามหมวด', ...out.map((r) => `• ${r.cat} ${baht(r.s)} (${Math.round((r.s / O) * 100)}%)`));
       if (bills.length) lines.push('', `บิลเดือนนี้ จ่ายแล้ว ${bills.length - left.length}/${bills.length}` + (left.length ? ` · ยังเหลือ ${baht(left.reduce((a, b) => a + b.amt, 0))}` : ' ✅'));
+      if (debts.length) lines.push(`หนี้คงเหลือ ${baht(debts.reduce((a, d) => a + d.bal, 0))} (${debts.length} ก้อน)`);
       return lines.join('\n');
     }
     case 'bills': {
-      const bills = await billStatus(env, user, now);
+      const bills = await billStatus(env, hh, now);
       if (!bills.length) return 'ยังไม่มีบิล ลองพิมพ์ "บิล ค่าเน็ต 590 วันที่ 5"';
       return ['🧾 บิลรายเดือน', ...bills.map((b) => `${b.paid ? '✅' : '⬜'} ${b.name} ${baht(b.amt)} · วันที่ ${b.day}` + (b.paid ? '' : ` (${whenText(b.left)})`))].join('\n');
     }
     case 'addbill': {
-      const old = await findBill(env, user, c.name);
+      const old = await findBill(env, hh, c.name);
       if (old && old.name === c.name) { await run(env, `UPDATE bills SET amt=?, day=? WHERE id=?`, c.amt, c.day, old.id); return `✏️ แก้บิล ${c.name} เป็น ${baht(c.amt)} วันที่ ${c.day}`; }
-      const r = await run(env, `INSERT INTO bills (user, name, amt, day) VALUES (?,?,?,?)`, user, c.name, c.amt, c.day);
+      await run(env, `INSERT INTO bills (user, name, amt, day) VALUES (?,?,?,?)`, hh, c.name, c.amt, c.day);
       const passed = c.day < now.getUTCDate();
-      if (passed) { const [nb] = await all(env, `SELECT id FROM bills WHERE user=? ORDER BY id DESC LIMIT 1`, user); await run(env, `INSERT OR IGNORE INTO paid (bill, ym) VALUES (?, ?)`, nb.id, ym(now)); }
+      if (passed) { const [nb] = await all(env, `SELECT id FROM bills WHERE user=? ORDER BY id DESC LIMIT 1`, hh); await run(env, `INSERT OR IGNORE INTO paid (bill, ym) VALUES (?, ?)`, nb.id, ym(now)); }
       return `🧾 ตั้งบิลแล้ว: ${c.name} ${baht(c.amt)} ทุกวันที่ ${c.day}` + (passed ? '\nเดือนนี้เลยวันแล้ว เริ่มเตือนเดือนหน้า' : '') + `\nจ่ายแล้วพิมพ์ "จ่าย ${c.name}"`;
     }
     case 'paybill': {
-      const b = await findBill(env, user, c.name);
-      if (!b) return `ไม่เจอบิล "${c.name}" พิมพ์ "บิล" เพื่อดูรายการ`;
-      const k = ym(now);
-      const r = await run(env, `INSERT OR IGNORE INTO paid (bill, ym) VALUES (?, ?)`, b.id, k);
-      if (!(r.meta && r.meta.changes)) return `บิล ${b.name} เดือนนี้จ่ายไปแล้ว ✅`;
-      await run(env, `INSERT INTO tx (user, ts, date, kind, amt, note, cat, bill) VALUES (?,?,?,?,?,?,?,?)`, user, Date.now(), date, 'out', b.amt, b.name, guessCat(b.name) === 'อื่นๆ' ? 'บิล' : guessCat(b.name), b.id);
-      return `✅ จ่ายบิล ${b.name} ${baht(b.amt)} แล้ว (จดเป็นรายจ่ายให้ด้วย)`;
+      const b = await findBill(env, hh, c.name);
+      if (b) return payBill(env, user, b, now);
+      const d = await findDebt(env, hh, c.name);
+      if (d && d.minpay) return payDebt(env, user, d, d.minpay, now);
+      return `ไม่เจอบิล "${c.name}" พิมพ์ "บิล" เพื่อดูรายการ`;
     }
     case 'delbill': {
-      const b = await findBill(env, user, c.name);
+      const b = await findBill(env, hh, c.name);
       if (!b) return `ไม่เจอบิล "${c.name}"`;
       await run(env, `UPDATE bills SET active=0 WHERE id=?`, b.id);
       return `🗑️ ลบบิล ${b.name} แล้ว`;
+    }
+    case 'howdebt': return '💳 เพิ่มหนี้ พิมพ์แบบนี้\n\nหนี้ บัตร UOB 55000 ขั้นต่ำ 2000 วันที่ 5\n(ขั้นต่ำกับวันที่ไม่ใส่ก็ได้)\n\nจ่ายแล้วพิมพ์\nจ่ายหนี้ บัตร UOB 2000\nดูทั้งหมดพิมพ์ "หนี้"';
+    case 'adddebt': {
+      const old = await findDebt(env, hh, c.name);
+      if (old && old.name === c.name) {
+        await run(env, `UPDATE debts SET bal=?, minpay=?, day=? WHERE id=?`, c.bal, c.minpay || old.minpay, c.day || old.day, old.id);
+        return `✏️ แก้หนี้ ${c.name} เป็นคงเหลือ ${baht(c.bal)}`;
+      }
+      await run(env, `INSERT INTO debts (hh, name, bal, start, minpay, day) VALUES (?,?,?,?,?,?)`, hh, c.name, c.bal, c.bal, c.minpay, c.day);
+      return `💳 เพิ่มหนี้แล้ว: ${c.name} ${baht(c.bal)}` + (c.minpay ? `\nขั้นต่ำ ${baht(c.minpay)}` : '') + (c.day ? ` ทุกวันที่ ${c.day}` : '') + (c.minpay ? `\nถ้าจ่ายขั้นต่ำ จะหมดในประมาณ ${Math.ceil(c.bal / c.minpay)} เดือน` : '') + `\n\nจ่ายแล้วพิมพ์ "จ่ายหนี้ ${c.name} ${c.minpay || 1000}"`;
+    }
+    case 'paydebt': {
+      const d = await findDebt(env, hh, c.name);
+      if (!d) return `ไม่เจอหนี้ "${c.name}" พิมพ์ "หนี้" เพื่อดูรายการ`;
+      return payDebt(env, user, d, c.amt, now);
+    }
+    case 'deldebt': {
+      const d = await findDebt(env, hh, c.name);
+      if (!d) return `ไม่เจอหนี้ "${c.name}"`;
+      await run(env, `UPDATE debts SET active=0 WHERE id=?`, d.id);
+      return `🗑️ ลบหนี้ ${d.name} แล้ว`;
+    }
+    case 'debts': {
+      const ds = await debtStatus(env, hh, now);
+      if (!ds.length) return 'ยังไม่มีหนี้ในระบบ 🎉\nเพิ่มได้ เช่น "หนี้ บัตร UOB 55000 ขั้นต่ำ 2000 วันที่ 5"';
+      const tot = ds.reduce((a, d) => a + d.bal, 0), st = ds.reduce((a, d) => a + Math.max(d.start, d.bal), 0);
+      return ['💳 หนี้คงเหลือ ' + baht(tot) + (st > tot ? ` (จ่ายไปแล้ว ${Math.round((1 - tot / st) * 100)}%)` : ''), '',
+        ...ds.map((d) => `${!d.minpay ? '•' : d.done ? '✅' : '⬜'} ${d.name} ${baht(d.bal)}` + (d.minpay ? ` · ขั้นต่ำ ${baht(d.minpay)}` : '') + (d.day ? ` · วันที่ ${d.day}` : '') + (d.months ? ` · อีก ~${d.months} เดือน` : ''))].join('\n');
+    }
+    case 'invite': {
+      return { invite: true };
+    }
+    case 'rename': {
+      await run(env, `UPDATE members SET name=? WHERE user=?`, c.name, user);
+      return `✏️ เปลี่ยนชื่อเป็น "${c.name}" แล้ว`;
+    }
+    case 'members': {
+      const ms = await membersOf(env, hh);
+      return ['👥 สมาชิกในบ้าน', ...ms.map((m) => `• ${m.name}${m.user === user ? ' (คุณ)' : ''}${m.line ? '' : ' · ใช้ผ่านเว็บ'}`), '', 'ชวนคนในบ้านพิมพ์ "เชิญ"'].join('\n');
     }
   }
   return 'ไม่เข้าใจข้อความนี้ 🙏';
 }
 
-export async function delTx(env, user, id) {
-  await ensure(env);
-  const [t] = await all(env, `SELECT * FROM tx WHERE id=? AND user=?`, +id, user);
-  if (!t) return 'รายการนี้ถูกลบไปแล้ว';
+export async function payBill(env, user, b, now = bkk()) {
+  const r = await run(env, `INSERT OR IGNORE INTO paid (bill, ym) VALUES (?, ?)`, b.id, ym(now));
+  if (!(r.meta && r.meta.changes)) return `บิล ${b.name} เดือนนี้จ่ายไปแล้ว ✅`;
+  await run(env, `INSERT INTO tx (user, ts, date, kind, amt, note, cat, bill) VALUES (?,?,?,?,?,?,?,?)`, user, now.getTime() - TZ_OFFSET, ymd(now), 'out', b.amt, b.name, guessCat(b.name) === 'อื่นๆ' ? 'บิล' : guessCat(b.name), b.id);
+  return `✅ จ่ายบิล ${b.name} ${baht(b.amt)} แล้ว (จดเป็นรายจ่ายให้ด้วย)`;
+}
+export async function payDebt(env, user, d, amt, now = bkk()) {
+  if (!(amt > 0)) return 'จำนวนเงินต้องมากกว่า 0';
+  const nb = Math.max(0, Math.round((d.bal - amt) * 100) / 100);
+  await run(env, `UPDATE debts SET bal=? WHERE id=?`, nb, d.id);
+  await run(env, `INSERT INTO tx (user, ts, date, kind, amt, note, cat, debt) VALUES (?,?,?,?,?,?,?,?)`, user, now.getTime() - TZ_OFFSET, ymd(now), 'out', amt, 'จ่ายหนี้ ' + d.name, 'หนี้/ผ่อน', d.id);
+  return nb === 0 ? `🎉 ปิดหนี้ ${d.name} แล้ว! จ่ายครั้งสุดท้าย ${baht(amt)}` : `✅ จ่ายหนี้ ${d.name} ${baht(amt)}\nคงเหลือ ${baht(nb)}` + (d.minpay ? ` · อีก ~${Math.ceil(nb / d.minpay)} เดือน` : '');
+}
+async function undoTx(env, t) {
   await run(env, `DELETE FROM tx WHERE id=?`, t.id);
   if (t.bill) await run(env, `DELETE FROM paid WHERE bill=? AND ym=?`, t.bill, t.date.slice(0, 7));
+  if (t.debt) await run(env, `UPDATE debts SET bal=bal+? WHERE id=?`, t.amt, t.debt);
+}
+async function dueSoon(env, hh, now) {
+  const b = (await billStatus(env, hh, now)).filter((x) => !x.paid && x.left <= REMIND_DAYS).map((x) => ({ name: x.name, amt: x.amt, left: x.left }));
+  const d = (await debtStatus(env, hh, now)).filter((x) => x.day && x.minpay && !x.done && x.left <= REMIND_DAYS).map((x) => ({ name: x.name, amt: x.minpay - x.paidMonth, left: x.left }));
+  return [...b, ...d].sort((a, z) => a.left - z.left);
+}
+export async function delTx(env, user, id) {
+  const me = await member(env, user);
+  const [t] = await all(env, `SELECT * FROM tx WHERE id=? AND ${M}`, +id, me.hh);
+  if (!t) return 'รายการนี้ถูกลบไปแล้ว';
+  await undoTx(env, t);
   return `🗑️ ลบแล้ว: ${t.kind === 'in' ? 'รับ' : 'จ่าย'} ${baht(t.amt)} · ${t.note}`;
 }
 
 // ข้อความเตือนตอนเช้า (null = ไม่ต้องส่ง เพื่อประหยัดโควตาข้อความ)
-export async function morning(env, user, now = bkk()) {
-  const due = (await billStatus(env, user, now)).filter((b) => !b.paid && b.left <= REMIND_DAYS);
+export async function morning(env, hh, now = bkk()) {
+  const due = await dueSoon(env, hh, now);
   if (!due.length) return null;
   const total = due.reduce((a, b) => a + b.amt, 0);
-  return ['☀️ อรุณสวัสดิ์ บิลที่ใกล้ถึง', ...due.map((b) => `• ${b.name} ${baht(b.amt)} · ${whenText(b.left)}`), `รวม ${baht(total)}`, '', 'จ่ายแล้วพิมพ์ "จ่าย ชื่อบิล"'].join('\n');
+  return ['☀️ อรุณสวัสดิ์ ต้องจ่ายเร็ว ๆ นี้', ...due.map((b) => `• ${b.name} ${baht(b.amt)} · ${whenText(b.left)}`), `รวม ${baht(total)}`, '', 'จ่ายแล้วพิมพ์ "จ่าย ชื่อรายการ"'].join('\n');
 }
 
 // ---------- LINE ----------
@@ -310,20 +422,38 @@ async function authed(env, url) {
   return u && s && s === (await sign(env, u)) ? u : null;
 }
 async function apiData(env, user, m) {
-  await ensure(env);
+  const me = await member(env, user), hh = me.hh;
   const now = bkk(), cur = ym(now), k = /^\d{4}-\d{2}$/.test(m || '') ? m : cur;
-  const tx = await all(env, `SELECT id, date, kind, amt, note, cat FROM tx WHERE user=? AND substr(date,1,7)=? ORDER BY date DESC, id DESC`, user, k);
+  const members = await membersOf(env, hh), names = Object.fromEntries(members.map((x) => [x.user, x.name]));
+  const tx = (await all(env, `SELECT id, user, date, kind, amt, note, cat FROM tx WHERE ${M} AND substr(date,1,7)=? ORDER BY date DESC, id DESC`, hh, k)).map(({ user: u, ...t }) => ({ ...t, who: names[u] || '' }));
   const out = tx.filter((t) => t.kind === 'out').reduce((a, t) => a + t.amt, 0), inn = tx.filter((t) => t.kind === 'in').reduce((a, t) => a + t.amt, 0);
   const cm = {}; for (const t of tx) if (t.kind === 'out') cm[t.cat] = (cm[t.cat] || 0) + t.amt;
   const [y, mo] = k.split('-').map(Number), last6 = [];
   for (let i = 5; i >= 0; i--) {
     const d = new Date(Date.UTC(y, mo - 1 - i, 1)), kk = ym(d);
-    const [r] = await all(env, `SELECT COALESCE(SUM(CASE WHEN kind='out' THEN amt END),0) o, COALESCE(SUM(CASE WHEN kind='in' THEN amt END),0) i FROM tx WHERE user=? AND substr(date,1,7)=?`, user, kk);
+    const [r] = await all(env, `SELECT COALESCE(SUM(CASE WHEN kind='out' THEN amt END),0) o, COALESCE(SUM(CASE WHEN kind='in' THEN amt END),0) i FROM tx WHERE ${M} AND substr(date,1,7)=?`, hh, kk);
     last6.push({ ym: kk, out: r.o, in: r.i });
   }
   const days = k === cur ? now.getUTCDate() : new Date(Date.UTC(y, mo, 0)).getUTCDate();
-  const bills = k === cur ? (await billStatus(env, user, now)).map((b) => ({ name: b.name, amt: b.amt, day: b.day, paid: b.paid })) : [];
-  return { ym: k, now: cur, days, totals: { out, in: inn }, cats: Object.entries(cm).map(([cat, s]) => ({ cat, s })).sort((a, b) => b.s - a.s), last6, tx, bills };
+  const bills = (await billStatus(env, hh, now)).map((b) => ({ id: b.id, name: b.name, amt: b.amt, day: b.day, paid: b.paid, left: b.left }));
+  const debts = (await debtStatus(env, hh, now)).map((d) => ({ id: d.id, name: d.name, bal: d.bal, start: Math.max(d.start, d.bal), minpay: d.minpay, day: d.day, done: d.done, paidMonth: d.paidMonth, months: d.months }));
+  return { ym: k, now: cur, days, me: me.name, members: members.map((x) => ({ name: x.name, line: !!x.line, me: x.user === user })), totals: { out, in: inn },
+    cats: Object.entries(cm).map(([cat, s]) => ({ cat, s })).sort((a, b) => b.s - a.s), last6, tx, bills, debts };
+}
+async function inviteLink(env, hh, origin) { return `${origin}/join?h=${encodeURIComponent(hh)}&s=${await sign(env, 'join:' + hh)}`; }
+async function apiPost(env, user, path, q, body) {
+  const me = await member(env, user), hh = me.hh, now = bkk();
+  if (path === '/api/add') {
+    const amt = +body.amt, note = String(body.note || '').trim().slice(0, 60) || (body.kind === 'in' ? 'รายรับ' : 'รายจ่าย');
+    if (!(amt > 0)) return { error: 'จำนวนเงินต้องมากกว่า 0' };
+    const kind = body.kind === 'in' ? 'in' : 'out', cat = kind === 'in' ? 'รายรับ' : (String(body.cat || '').trim().slice(0, 20) || guessCat(note));
+    await run(env, `INSERT INTO tx (user, ts, date, kind, amt, note, cat) VALUES (?,?,?,?,?,?,?)`, user, Date.now(), ymd(now), kind, amt, note, cat);
+    return { msg: `จดแล้ว ${kind === 'in' ? 'รับ' : 'จ่าย'} ${baht(amt)} ${note}` };
+  }
+  if (path === '/api/paybill') { const [b] = await all(env, `SELECT * FROM bills WHERE id=? AND user=? AND active=1`, +q.get('id'), hh); return { msg: b ? await payBill(env, user, b, now) : 'ไม่เจอบิล' }; }
+  if (path === '/api/paydebt') { const [d] = await all(env, `SELECT * FROM debts WHERE id=? AND hh=? AND active=1`, +q.get('id'), hh); return { msg: d ? await payDebt(env, user, d, +body.amt, now) : 'ไม่เจอหนี้' }; }
+  if (path === '/api/del') return { msg: await delTx(env, user, q.get('id')) };
+  return null;
 }
 function appButton(link, label = '📱 เปิดแอป Ngern Rao') {
   return { type: 'button', style: 'primary', color: '#2D6FD6', height: 'sm', action: { type: 'uri', label, uri: link } };
@@ -355,11 +485,24 @@ export default {
     const url = new URL(req.url);
     if (req.method === 'GET' && url.pathname === '/setup-richmenu') return new Response(await setupMenu(env));
     if (url.pathname === '/app') return new Response(APP_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+    if (url.pathname === '/join') return new Response(JOIN_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+    if (url.pathname === '/api/join' && req.method === 'POST') {
+      const h = url.searchParams.get('h'), sg = url.searchParams.get('s');
+      if (!h || sg !== (await sign(env, 'join:' + h))) return new Response('unauthorized', { status: 401 });
+      const { name } = await req.json().catch(() => ({}));
+      const nm = String(name || '').trim().slice(0, 20);
+      if (!nm) return Response.json({ error: 'ใส่ชื่อก่อนนะ' });
+      await ensure(env);
+      const id = 'w_' + [...crypto.getRandomValues(new Uint8Array(9))].map((b) => b.toString(16).padStart(2, '0')).join('');
+      await run(env, `INSERT INTO members (user, hh, name, line, created) VALUES (?,?,?,0,?)`, id, h, nm, Date.now());
+      return Response.json({ link: await appLink(env, id, url.origin) });
+    }
     if (url.pathname.startsWith('/api/')) {
       const user = await authed(env, url);
       if (!user) return new Response('unauthorized', { status: 401 });
       if (url.pathname === '/api/data') return Response.json(await apiData(env, user, url.searchParams.get('m')));
-      if (url.pathname === '/api/del' && req.method === 'POST') return Response.json({ msg: await delTx(env, user, url.searchParams.get('id')) });
+      if (url.pathname === '/api/invite') { const me = await member(env, user); return Response.json({ link: await inviteLink(env, me.hh, url.origin) }); }
+      if (req.method === 'POST') { const out = await apiPost(env, user, url.pathname, url.searchParams, await req.json().catch(() => ({}))); if (out) return Response.json(out); }
       return new Response('not found', { status: 404 });
     }
     if (req.method !== 'POST') return new Response('บอทเงินทำงานอยู่ ✅');
@@ -372,8 +515,20 @@ export default {
       try {
         if (ev.type === 'follow') await reply(env, ev.replyToken, 'สวัสดี 👋 บอทช่วยจดรายรับรายจ่ายและเตือนบิล\n\n' + HELP);
         else if (ev.type === 'message' && ev.message.type === 'text') {
-          let out = await handle(env, user, ev.message.text);
-          if (typeof out === 'string' && /^(📊|🧾 10|🧾 บิล|📅)/.test(out)) {
+          let name;
+          const [known] = await (async () => { await ensure(env); return all(env, `SELECT 1 FROM members WHERE user=?`, user); })();
+          if (!known) { try { const pr = await fetch('https://api.line.me/v2/bot/profile/' + user, { headers: { Authorization: 'Bearer ' + (await token(env)) } }); if (pr.ok) name = (await pr.json()).displayName; } catch (e) {} }
+          let out = await handle(env, user, ev.message.text, bkk(), name);
+          if (out && out.invite) {
+            const me = await member(env, user), link = await inviteLink(env, me.hh, new URL(req.url).origin);
+            out = { type: 'flex', altText: 'ลิงก์ชวนคนในบ้าน', contents: { type: 'bubble', size: 'kilo',
+              body: { type: 'box', layout: 'vertical', spacing: 'sm', paddingAll: '18px', contents: [
+                { type: 'text', text: '👥 ชวนคนในบ้านมาใช้ด้วยกัน', weight: 'bold', color: '#10233F', wrap: true },
+                { type: 'text', text: 'ส่งลิงก์นี้ให้คนในบ้าน (เช่น แฟน) เปิดในมือถือ ใส่ชื่อแล้วจะเห็นและจดรายการชุดเดียวกับคุณ ไม่ต้องมี LINE ก็ใช้ได้', size: 'sm', color: '#6B7A90', wrap: true },
+                { type: 'text', text: link, size: 'xs', color: '#2D6FD6', wrap: true }] },
+              footer: { type: 'box', layout: 'vertical', paddingAll: '10px', contents: [appButton(link, 'เปิดลิงก์ชวน')] } } };
+          }
+          if (typeof out === 'string' && /^(📊|🧾 10|🧾 บิล|📅|💳 หนี้คงเหลือ)/.test(out)) {
             const link = await appLink(env, user, new URL(req.url).origin);
             out = { type: 'flex', altText: out.slice(0, 300), contents: { type: 'bubble', size: 'kilo',
               body: { type: 'box', layout: 'vertical', paddingAll: '18px', contents: [{ type: 'text', text: out, wrap: true, size: 'sm', color: '#10233F' }] },
@@ -392,10 +547,13 @@ export default {
   },
   async scheduled(_ev, env) {
     await ensure(env);
-    const users = await all(env, `SELECT DISTINCT user FROM bills WHERE active=1`);
-    for (const { user } of users) {
-      const text = await morning(env, user);
-      if (text) await line(env, 'push', { to: user, messages: [{ type: 'text', text }] });
+    const hhs = await all(env, `SELECT DISTINCT user AS hh FROM bills WHERE active=1 UNION SELECT DISTINCT hh FROM debts WHERE active=1`);
+    for (const { hh } of hhs) {
+      const text = await morning(env, hh);
+      if (!text) continue;
+      const to = (await membersOf(env, hh)).filter((m) => m.line).map((m) => m.user);
+      if (!to.length && !hh.startsWith('w_')) to.push(hh);
+      for (const u of to) await line(env, 'push', { to: u, messages: [{ type: 'text', text }] });
     }
   },
 };
