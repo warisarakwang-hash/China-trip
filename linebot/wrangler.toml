@@ -1,0 +1,12 @@
+name = "kwang-money-bot"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# เตือนบิลทุกวัน 07:00 เวลาไทย (00:00 UTC)
+[triggers]
+crons = ["0 0 * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "money-bot"
+database_id = "ใส่ DATABASE ID ที่นี่"
