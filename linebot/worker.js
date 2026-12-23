@@ -843,6 +843,12 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === 'GET' && url.pathname === '/setup-richmenu') return new Response(await setupMenu(env));
+    if (url.pathname === '/debug/ocr' && url.searchParams.get('k') === '51d8d2054e995ce1') { // ชั่วคราว
+      const t0 = Date.now(); const r = await fetch('https://raw.githubusercontent.com/warisarakwang-hash/China-trip/main/linebot/test-slip.jpg');
+      const buf = await r.arrayBuffer(); const out = { bytes: buf.byteLength };
+      try { out.raw = await readImage(env, buf, 'image/jpeg', ymd(bkk())); } catch (e) { out.err = String(e && e.message); }
+      out.ms = Date.now() - t0; return Response.json(out);
+    }
     if (url.pathname === '/privacy') return new Response(PRIVACY_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
     if (url.pathname.startsWith('/api/') && limited(req.headers.get('cf-connecting-ip') || 'x')) return Response.json({ error: 'ใช้งานถี่เกินไป รอสักครู่แล้วลองใหม่' }, { status: 429 });
     if (url.pathname === '/liff') return new Response(LIFF_HTML.replace('__LIFF_ID__', env.LIFF_ID || ''), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
