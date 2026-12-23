@@ -57,7 +57,10 @@ function parse1(t) {
   if (/^(วันนี้|today)$/.test(low)) return { cmd: 'today' };
   if (/^(สรุป|เดือนนี้|summary)$/.test(low)) return { cmd: 'summary' };
   if (/^(บิล|bills?)$/.test(low)) return { cmd: 'bills' };
-  if (/^(ลบ|undo|ยกเลิก)$/.test(low)) return { cmd: 'undo' };
+  if (/^(ลบ|ลบล่าสุด|undo|ยกเลิก)$/.test(low)) return { cmd: 'undo' };
+  if (/^(จด|บันทึก)$/.test(low)) return { cmd: 'howlog' };
+  if (/^(ตั้งบิล|เพิ่มบิล)$/.test(low)) return { cmd: 'howbill' };
+  if (/^(รายการ|ล่าสุด|list)$/.test(low)) return { cmd: 'list' };
   let m;
   if ((m = t.match(/^ลบบิล\s+(.+)$/))) return { cmd: 'delbill', name: m[1].trim() };
   if ((m = t.match(new RegExp(`^บิล\\s+(.+?)\\s+${NUM}\\s*(?:ทุก)?\\s*(?:วันที่|วัน|ที่)\\s*([0-9]{1,2})$`)))) {
@@ -89,6 +92,7 @@ const HELP = [
   '• ดูวันนี้: วันนี้',
   '• สรุปเดือนนี้: สรุป',
   '• ลบรายการล่าสุด: ลบ',
+  '• 10 รายการล่าสุด: รายการ',
   '',
   'บิลรายเดือน',
   '• ตั้งบิล: บิล ค่าเน็ต 590 วันที่ 5',
@@ -162,6 +166,13 @@ export async function handle(env, user, text, now = bkk()) {
   const date = ymd(now);
   switch (c.cmd) {
     case 'help': return HELP;
+    case 'howlog': return '✍️ พิมพ์ชื่อรายการตามด้วยยอดได้เลย\n\nรายจ่าย: ข้าว 55\nรายรับ: +3000 เงินเดือน\nระบุหมวดเอง: ของขวัญ 300 #ให้คนอื่น';
+    case 'howbill': return '🧾 ตั้งบิลรายเดือน พิมพ์แบบนี้\n\nบิล ค่าเน็ต 590 วันที่ 5\n\nบอทจะเตือนตอน 7 โมงเช้าเมื่อใกล้ถึงวัน จ่ายแล้วพิมพ์ "จ่าย ค่าเน็ต"';
+    case 'list': {
+      const rows = await all(env, `SELECT * FROM tx WHERE user=? ORDER BY id DESC LIMIT 10`, user);
+      if (!rows.length) return 'ยังไม่มีรายการ ลองพิมพ์ "ข้าว 55"';
+      return ['🧾 10 รายการล่าสุด', ...rows.map((r) => `${thDate(r.date)}  ${r.kind === 'in' ? '＋' : '－'}${baht(r.amt)}  ${r.note}`)].join('\n');
+    }
     case 'error': return c.msg;
     case 'unknown': return 'ไม่เข้าใจข้อความนี้ 🙏 ลองพิมพ์ เช่น "ข้าว 55" หรือพิมพ์ "ช่วย" เพื่อดูวิธีใช้';
     case 'add': {
@@ -270,8 +281,30 @@ async function line(env, path, payload) {
 const asMsg = (m) => typeof m === 'string' ? { type: 'text', text: m.slice(0, 4900) } : m;
 const reply = (env, token, m) => line(env, 'reply', { replyToken: token, messages: [asMsg(m)] });
 
+const MENU_IMG = 'https://raw.githubusercontent.com/warisarakwang-hash/China-trip/main/linebot/richmenu.png';
+const area = (x, y, w, h, text) => ({ bounds: { x, y, width: w, height: h }, action: { type: 'message', text } });
+async function setupMenu(env) {
+  const H = { Authorization: 'Bearer ' + env.LINE_CHANNEL_ACCESS_TOKEN };
+  const old = await (await fetch('https://api.line.me/v2/bot/richmenu/list', { headers: H })).json();
+  const body = { size: { width: 2500, height: 1686 }, selected: true, name: 'ngern-rao-main', chatBarText: 'เมนู', areas: [
+    area(0, 0, 1250, 1027, 'จด'), area(1250, 0, 607, 527, 'วันนี้'), area(1857, 0, 643, 527, 'สรุป'),
+    area(1250, 527, 607, 500, 'บิล'), area(1857, 527, 643, 500, 'รายการ'),
+    area(0, 1027, 1250, 659, 'ตั้งบิล'), area(1250, 1027, 607, 659, 'ลบ'), area(1857, 1027, 643, 659, 'ช่วย')] };
+  const r = await fetch('https://api.line.me/v2/bot/richmenu', { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) return 'create ' + r.status + ' ' + (await r.text());
+  const { richMenuId } = await r.json();
+  const img = await fetch(MENU_IMG);
+  const u = await fetch(`https://api-data.line.me/v2/bot/richmenu/${richMenuId}/content`, { method: 'POST', headers: { ...H, 'Content-Type': 'image/png' }, body: await img.arrayBuffer() });
+  if (!u.ok) return 'upload ' + u.status + ' ' + (await u.text());
+  const dft = await fetch(`https://api.line.me/v2/bot/user/all/richmenu/${richMenuId}`, { method: 'POST', headers: H });
+  if (!dft.ok) return 'default ' + dft.status + ' ' + (await dft.text());
+  for (const m of old.richmenus || []) if (m.richMenuId !== richMenuId) await fetch(`https://api.line.me/v2/bot/richmenu/${m.richMenuId}`, { method: 'DELETE', headers: H });
+  return 'ok ' + richMenuId;
+}
+
 export default {
   async fetch(req, env) {
+    if (req.method === 'GET' && new URL(req.url).pathname === '/setup-richmenu') return new Response(await setupMenu(env));
     if (req.method !== 'POST') return new Response('บอทเงินทำงานอยู่ ✅');
     const body = await req.text();
     if (!(await verify(env.LINE_CHANNEL_SECRET, body, req.headers.get('x-line-signature')))) return new Response('bad signature', { status: 401 });
