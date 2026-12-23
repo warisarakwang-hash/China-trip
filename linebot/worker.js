@@ -18,6 +18,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS members (user TEXT PRIMARY KEY, hh TEXT, name TEXT, line INTEGER, created INTEGER)`,
   `CREATE TABLE IF NOT EXISTS debts (id INTEGER PRIMARY KEY AUTOINCREMENT, hh TEXT, name TEXT, bal REAL, start REAL, minpay REAL, day INTEGER, active INTEGER DEFAULT 1)`,
 ];
+SCHEMA.push(`CREATE TABLE IF NOT EXISTS reminders (id INTEGER PRIMARY KEY AUTOINCREMENT, hh TEXT, user TEXT, date TEXT, day INTEGER, hour INTEGER, text TEXT, active INTEGER DEFAULT 1)`);
 const MIGRATE = [`ALTER TABLE tx ADD COLUMN debt INTEGER`];
 const M = `user IN (SELECT user FROM members WHERE hh=?)`;
 
@@ -70,6 +71,10 @@ function parse1(t) {
   if (/^(รายการ|ล่าสุด|list)$/.test(low)) return { cmd: 'list' };
   let m;
   if (/^(หนี้|debts?)$/.test(low)) return { cmd: 'debts' };
+  if (/^(เตือน|การเตือน|reminders?)$/.test(low)) return { cmd: 'reminders' };
+  if (/^เตือนจด(ตอนเย็น)?\s*(เปิด|ปิด)$/.test(low)) return { cmd: 'nudge', on: /เปิด$/.test(low) };
+  if ((m = t.match(/^ลบเตือน\s*([0-9]+)$/))) return { cmd: 'delrem', n: +m[1] };
+  if ((m = t.match(/^เตือน\s*(.+)$/))) return parseReminder(m[1]);
   if ((m = t.match(/^(?:ชื่อ|เปลี่ยนชื่อ)\s+(.{1,20})$/))) return { cmd: 'rename', name: m[1].trim() };
   if (/^(เชิญ|invite|ชวน)$/.test(low)) return { cmd: 'invite' };
   if (/^(สมาชิก|บ้าน)$/.test(low)) return { cmd: 'members' };
@@ -95,6 +100,39 @@ function parse1(t) {
   if ((m = t.match(new RegExp(`^(.+?)\\s*${NUM}$`))) && !/^[-+]?$/.test(m[1].trim())) return expense(m[2], m[1]);
   if ((m = t.match(new RegExp(`^-?\\s*${NUM}\\s*(.*)$`)))) return expense(m[1], m[2]);
   return { cmd: 'unknown' };
+}
+const TH_MON = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+export function parseReminder(src, now = bkk()) {
+  let t = ' ' + src.trim() + ' ', hour = 9, date = null, day = null;
+  let m;
+  if ((m = t.match(/\s([0-2]?[0-9])[:.]([0-5][0-9])\s*(น\.?)?\s/))) { hour = +m[1]; t = t.replace(m[0], ' '); }
+  else if ((m = t.match(/\s(?:ตอน)?(บ่าย|เย็น)?\s*([0-9]{1,2})\s*โมง(?:เช้า|เย็น)?\s/))) { hour = +m[2] + (m[1] && +m[2] < 12 ? 12 : 0); t = t.replace(m[0], ' '); }
+  else if ((m = t.match(/\s(ตอนเช้า|เช้า)\s/))) { hour = 8; t = t.replace(m[0], ' '); }
+  else if ((m = t.match(/\s(ตอนเย็น|เย็น)\s/))) { hour = 18; t = t.replace(m[0], ' '); }
+  else if ((m = t.match(/\s(ตอนกลางคืน|คืนนี้|ก่อนนอน)\s/))) { hour = 21; t = t.replace(m[0], ' '); }
+  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const add = (n) => ymd(new Date(today.getTime() + n * 864e5));
+  if ((m = t.match(/\sทุก\s*(?:วันที่|ที่)\s*([0-9]{1,2})\s/))) { day = +m[1]; t = t.replace(m[0], ' '); }
+  else if ((m = t.match(/\s(วันนี้)\s/))) { date = add(0); t = t.replace(m[0], ' '); }
+  else if ((m = t.match(/\s(พรุ่งนี้)\s/))) { date = add(1); t = t.replace(m[0], ' '); }
+  else if ((m = t.match(/\s(มะรืน(?:นี้)?)\s/))) { date = add(2); t = t.replace(m[0], ' '); }
+  else if ((m = t.match(/\s(?:อีก\s*)([0-9]{1,3})\s*วัน\s/))) { date = add(+m[1]); t = t.replace(m[0], ' '); }
+  else if ((m = t.match(/\s([0-9]{1,2})\/([0-9]{1,2})(?:\/([0-9]{2,4}))?\s/))) {
+    let y = m[3] ? +m[3] : now.getUTCFullYear(); if (y > 2400) y -= 543; if (y < 100) y += y > 50 ? 1957 : 2000;
+    date = ymd(new Date(Date.UTC(y, +m[2] - 1, +m[1]))); if (!m[3] && date < add(0)) date = ymd(new Date(Date.UTC(y + 1, +m[2] - 1, +m[1]))); t = t.replace(m[0], ' ');
+  } else if ((m = t.match(new RegExp('\\s(?:วันที่\\s*)?([0-9]{1,2})\\s*(' + TH_MON.map((x) => x.replace(/\./g, '\\.?')).join('|') + ')\\s')))) {
+    const mi = TH_MON.findIndex((x) => new RegExp('^' + x.replace(/\./g, '\\.?') + '$').test(m[2]));
+    let y = now.getUTCFullYear(); date = ymd(new Date(Date.UTC(y, mi, +m[1]))); if (date < add(0)) date = ymd(new Date(Date.UTC(y + 1, mi, +m[1]))); t = t.replace(m[0], ' ');
+  } else if ((m = t.match(/\s(?:วันที่)\s*([0-9]{1,2})\s/))) {
+    const d = +m[1]; let dt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), d)); if (ymd(dt) < add(0)) dt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, d));
+    date = ymd(dt); t = t.replace(m[0], ' ');
+  }
+  const text = t.replace(/\s+/g, ' ').trim();
+  if (!text) return { cmd: 'error', msg: 'เตือนเรื่องอะไรดี ลองพิมพ์ เช่น "เตือน พรุ่งนี้ 9:00 จ่ายพี่ไบร์ท 2000"' };
+  if (hour > 23) return { cmd: 'error', msg: 'เวลาไม่ถูกต้อง' };
+  if (!date && !day) date = add(hour <= now.getUTCHours() ? 1 : 0);
+  if (day !== null && (day < 1 || day > 31)) return { cmd: 'error', msg: 'วันที่ต้องอยู่ระหว่าง 1–31' };
+  return { cmd: 'addrem', text, date, day, hour };
 }
 function expense(a, note) {
   note = note.replace(/^[-–]\s*/, '').trim();
@@ -128,6 +166,12 @@ const HELP = [
   '• ชวนคนในบ้าน: เชิญ',
   '• ดูสมาชิก: สมาชิก',
   '• ตั้งชื่อตัวเอง: ชื่อ กวาง',
+  '',
+  'การเตือน',
+  '• เตือน พรุ่งนี้ 9:00 จ่ายพี่ไบร์ท 2000',
+  '• เตือน ทุกวันที่ 5 จ่ายค่าเน็ต',
+  '• เตือนจดตอนเย็น: เตือนจด เปิด',
+  '• ดู/ลบการเตือน: เตือน',
   '',
   'ทุกเช้า 7 โมง บอทจะเตือนบิลและหนี้ที่ถึงกำหนดภายใน 3 วัน',
 ].join('\n');
@@ -323,6 +367,30 @@ export async function handle(env, user, text, now = bkk(), name) {
     }
     case 'invite': {
       return { invite: true };
+    }
+    case 'addrem': {
+      await run(env, `INSERT INTO reminders (hh, user, date, day, hour, text) VALUES (?,?,?,?,?,?)`, hh, user, c.date, c.day, c.hour, c.text);
+      const when = c.day ? `ทุกวันที่ ${c.day}` : (c.date === date ? 'วันนี้' : thDate(c.date) + (c.date.slice(0, 4) !== date.slice(0, 4) ? ' ' + (+c.date.slice(0, 4) + 543) : ''));
+      return `⏰ ตั้งเตือนแล้ว: ${c.text}\n${when} เวลา ${String(c.hour).padStart(2, '0')}:00\n\nดูการเตือนทั้งหมดพิมพ์ "เตือน"`;
+    }
+    case 'reminders': {
+      const rs = await all(env, `SELECT * FROM reminders WHERE hh=? AND active=1 AND (day IS NOT NULL OR date>=?) ORDER BY COALESCE(date,'9999'), day, hour`, hh, date);
+      const [nd] = await all(env, `SELECT v FROM kv WHERE k=?`, 'nudge:' + hh);
+      const lines = ['⏰ การเตือน', '', '• บิลและหนี้ เตือนอัตโนมัติ 7:00 ก่อนถึงกำหนด 3 วัน', `• เตือนจดรายการตอน 20:00 ถ้าวันนั้นยังไม่ได้จด: ${nd && nd.v === '1' ? 'เปิด' : 'ปิด'}`];
+      if (rs.length) lines.push('', 'ที่ตั้งไว้เอง', ...rs.map((r, i) => `${i + 1}. ${r.text} · ${r.day ? 'ทุกวันที่ ' + r.day : thDate(r.date)} ${String(r.hour).padStart(2, '0')}:00`), '', 'ลบพิมพ์ "ลบเตือน 1"');
+      lines.push('', 'ตั้งเตือนเอง เช่น', 'เตือน พรุ่งนี้ 9:00 จ่ายพี่ไบร์ท 2000', 'เตือน 27/12 โอนค่าบ้าน', 'เตือน ทุกวันที่ 5 จ่ายค่าเน็ต', '', 'เปิด/ปิดเตือนจดตอนเย็น: "เตือนจด เปิด"');
+      return lines.join('\n');
+    }
+    case 'delrem': {
+      const rs = await all(env, `SELECT * FROM reminders WHERE hh=? AND active=1 AND (day IS NOT NULL OR date>=?) ORDER BY COALESCE(date,'9999'), day, hour`, hh, date);
+      const r = rs[c.n - 1];
+      if (!r) return 'ไม่เจอการเตือนลำดับนี้ พิมพ์ "เตือน" เพื่อดูรายการ';
+      await run(env, `UPDATE reminders SET active=0 WHERE id=?`, r.id);
+      return `🗑️ ลบการเตือน "${r.text}" แล้ว`;
+    }
+    case 'nudge': {
+      await run(env, `INSERT OR REPLACE INTO kv (k, v, exp) VALUES (?, ?, 0)`, 'nudge:' + hh, c.on ? '1' : '0');
+      return c.on ? '🔔 เปิดแล้ว ถ้าวันไหนยังไม่ได้จดรายการ บอทจะทักตอน 20:00' : '🔕 ปิดเตือนจดตอนเย็นแล้ว';
     }
     case 'rename': {
       await run(env, `UPDATE members SET name=? WHERE user=?`, c.name, user);
@@ -545,8 +613,29 @@ export default {
     }
     return new Response('ok');
   },
-  async scheduled(_ev, env) {
+  async scheduled(_ev, env) { return runHour(env, bkk()); },
+};
+
+export async function runHour(env, now) {
     await ensure(env);
+    const hour = now.getUTCHours(), today = ymd(now), push = async (u, text) => line(env, 'push', { to: u, messages: [{ type: 'text', text }] });
+    const lineMembers = async (hh) => { const to = (await membersOf(env, hh)).filter((m) => m.line).map((m) => m.user); if (!to.length && !hh.startsWith('w_')) to.push(hh); return to; };
+    // การเตือนที่ตั้งเอง
+    const rs = await all(env, `SELECT * FROM reminders WHERE active=1 AND hour=? AND (date=? OR day=?)`, hour, today, now.getUTCDate());
+    for (const r of rs) {
+      const to = r.user.startsWith('w_') ? await lineMembers(r.hh) : [r.user];
+      for (const u of to) await push(u, '⏰ เตือน: ' + r.text);
+      if (r.date) await run(env, `UPDATE reminders SET active=0 WHERE id=?`, r.id);
+    }
+    // เตือนจดตอนเย็น
+    if (hour === 20) {
+      const on = await all(env, `SELECT substr(k,7) hh FROM kv WHERE k LIKE 'nudge:%' AND v='1'`);
+      for (const { hh } of on) {
+        const [c] = await all(env, `SELECT COUNT(*) n FROM tx WHERE ${M} AND date=?`, hh, today);
+        if (!c.n) for (const u of await lineMembers(hh)) await push(u, '🌙 วันนี้ยังไม่ได้จดรายจ่ายเลย ใช้อะไรไปบ้าง พิมพ์มาได้เลย เช่น "ข้าว 55"');
+      }
+    }
+    if (hour !== 7) return;
     const hhs = await all(env, `SELECT DISTINCT user AS hh FROM bills WHERE active=1 UNION SELECT DISTINCT hh FROM debts WHERE active=1`);
     for (const { hh } of hhs) {
       const text = await morning(env, hh);
@@ -555,5 +644,4 @@ export default {
       if (!to.length && !hh.startsWith('w_')) to.push(hh);
       for (const u of to) await line(env, 'push', { to: u, messages: [{ type: 'text', text }] });
     }
-  },
-};
+}
