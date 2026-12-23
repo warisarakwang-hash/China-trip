@@ -1,5 +1,5 @@
 // อ่านรูปสลิป / ใบเสร็จ / บิล ด้วย Workers AI แล้วคืนข้อมูลที่อ่านได้ (ไม่เก็บรูป)
-const MODELS = ['@cf/google/gemma-3-12b-it', '@cf/meta/llama-4-scout-17b-16e-instruct'];
+const MODELS = ['@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/google/gemma-3-12b-it'];
 const PROMPT = `You read Thai payment documents. Look at the image and reply with ONLY one JSON object, no other text:
 {"type":"slip|receipt|bill|other","amount":number,"date":"YYYY-MM-DD or null","time":"HH:MM or null","payee":"who received the money or shop name, short","items":"what was bought, short Thai, or null","due":"YYYY-MM-DD or null","ref":"transaction reference number or null","incoming":true|false,"category":"one of: กิน, เดินทาง, บ้าน, สัตว์เลี้ยง, สุขภาพ, บันเทิง, ช้อปปิ้ง, หนี้/ผ่อน, อื่นๆ"}
 Rules:
