@@ -635,7 +635,7 @@ export async function handleImage(env, user, msg, now) {
     if (buf.byteLength > 6e6) return 'รูปใหญ่เกินไป ลองแคปหน้าจอสลิปแล้วส่งใหม่นะ';
   } catch (e) { console.log('img', e && e.message); return 'โหลดรูปไม่สำเร็จ ลองส่งใหม่อีกครั้งนะ'; }
   let x;
-  try { x = cleanOcr(await readImage(env, buf, mime), todayS); }
+  try { x = cleanOcr(await readImage(env, buf, mime, todayS), todayS); }
   catch (e) { console.log('ocr', e && e.message); return 'ตอนนี้อ่านรูปไม่ได้ 🙏 พิมพ์ยอดแทนก่อนนะ เช่น "ข้าว 55"'; }
   if (x.type === 'other' || !(x.amount > 0)) return 'อ่านยอดเงินจากรูปนี้ไม่ออก 🙏 ลองส่งรูปที่ชัดขึ้น หรือพิมพ์ยอดแทน เช่น "ข้าว 55"';
   if (x.ref) { const [dup] = await all(env, `SELECT id FROM tx WHERE ${M} AND ref=?`, hh, x.ref); if (dup) return 'สลิปนี้บันทึกไปแล้ว ✅ (เลขอ้างอิงเดียวกัน)'; }
@@ -835,7 +835,7 @@ export default {
     if (url.pathname === '/debug/ocr' && url.searchParams.get('k') === 'e15ce20a4410467e') { // ชั่วคราว ทดสอบอ่านรูป
       const r = await fetch('https://raw.githubusercontent.com/warisarakwang-hash/China-trip/main/linebot/test-slip.jpg');
       const buf = await r.arrayBuffer(); const out = {};
-      try { out.raw = await readImage(env, buf); out.clean = cleanOcr(out.raw, ymd(bkk())); } catch (e) { out.err = String(e && e.message); }
+      try { out.raw = await readImage(env, buf, 'image/jpeg', ymd(bkk())); out.clean = cleanOcr(out.raw, ymd(bkk())); } catch (e) { out.err = String(e && e.message); }
       return Response.json(out);
     }
     if (url.pathname === '/privacy') return new Response(PRIVACY_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });

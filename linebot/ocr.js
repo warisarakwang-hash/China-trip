@@ -5,7 +5,7 @@ const PROMPT = `You read Thai payment documents. Look at the image and reply wit
 Rules:
 - slip = bank/e-wallet transfer or payment confirmation. receipt = shop receipt or e-receipt. bill = an invoice or utility/phone/credit card bill that still has to be paid (has a due date).
 - amount = the total paid (or total due for a bill), a plain number without commas.
-- Thai dates use Buddhist years (2569 or 69 = 2026). Convert to Christian year.
+- Thai dates use Buddhist years (2569 or 69 = 2026). Convert to Christian year. Thai months: ม.ค.=01 ก.พ.=02 มี.ค.=03 เม.ย.=04 พ.ค.=05 มิ.ย.=06 ก.ค.=07 ส.ค.=08 ก.ย.=09 ต.ค.=10 พ.ย.=11 ธ.ค.=12.
 - incoming = true only if the slip clearly shows money received by the person who sent the photo.
 - Never include account numbers or ID numbers anywhere.
 - If it is not a payment document, use type "other" and amount 0.`;
@@ -19,14 +19,15 @@ export function parseJson(text) {
   try { return JSON.parse(m[0]); } catch (e) { try { return JSON.parse(m[0].replace(/,\s*}/g, '}')); } catch (e2) { return null; } }
 }
 
-export async function readImage(env, buf, mime = 'image/jpeg') {
+export async function readImage(env, buf, mime = 'image/jpeg', today = '') {
   if (!env.AI) throw new Error('no AI binding');
   const url = `data:${mime};base64,${b64(buf)}`;
   let last;
   for (const model of MODELS) {
     try {
-      const r = await env.AI.run(model, { messages: [{ role: 'user', content: [{ type: 'text', text: PROMPT }, { type: 'image_url', image_url: { url } }] }], max_tokens: 300, temperature: 0 });
-      const out = parseJson(r && (r.response ?? r.result?.response ?? (typeof r === 'string' ? r : JSON.stringify(r))));
+      const r = await env.AI.run(model, { messages: [{ role: 'user', content: [{ type: 'text', text: PROMPT + (today ? `\nToday is ${today}.` : '') }, { type: 'image_url', image_url: { url } }] }], max_tokens: 300, temperature: 0 });
+      const txt = typeof r === 'string' ? r : r?.response ?? r?.result?.response ?? r?.choices?.[0]?.message?.content ?? '';
+      const out = parseJson(typeof txt === 'string' ? txt : JSON.stringify(txt));
       if (out) return { ...out, model };
       last = 'unparsed: ' + JSON.stringify(r).slice(0, 200);
     } catch (e) { last = model + ': ' + (e && e.message); console.log('ai', last); }
