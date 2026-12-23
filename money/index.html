@@ -336,8 +336,8 @@ V.plan=()=>{const sim=simulate();
     ${(r.dl||[]).map(x=>`<div class="pi"><span>ผ่อน${esc(x.name)}</span><span class="num">−${B(x.amt).slice(1)}</span><span class="sub">ทุกวัน</span></div>`).join('')}
     ${r.items.map(x=>`<div class="pi"><span>${x.kind==='salary'?'💰 ':''}${esc(x.name)}</span><span class="num ${x.kind==='salary'?'pos':''}">${x.kind==='salary'?'+':'−'}${B(x.amt).slice(1)}</span>${x.kind==='salary'?`<input type="date" data-mv="salary:${x.k}" value="${ymd(r.d)}" aria-label="เลื่อนวัน">`:`<input type="date" data-mv="${x.kind}:${esc(x.id)}:${x.k||''}" value="${ymd(r.d)}" aria-label="เลื่อนวัน">`}</div>`).join('')}
   </div>`).join('')}</div>`};
-const CATS=[['food','กิน','🍚'],['fuel','น้ำมัน/เดินทาง','⛽'],['home','ของใช้บ้าน','🧴'],['cat','แมว','🐱'],['health','สุขภาพ','💊'],['fun','เที่ยว/บันเทิง','🎉'],['other','อื่นๆ','📦']];
-const catName=c=>(CATS.find(x=>x[0]===c)||CATS[6]);
+const CATS=[['food','กิน','🍚'],['fuel','น้ำมัน/เดินทาง','⛽'],['home','ของใช้บ้าน','🧴'],['cat','แมว','🐱'],['health','สุขภาพ','💊'],['fun','เที่ยว/บันเทิง','🎉'],['car','ค่ารถ','🚗'],['other','อื่นๆ','📦']];
+const catName=c=>(CATS.find(x=>x[0]===c)||CATS[CATS.length-1]);
 let spWho='กวาง',spCat='food',spMonth=null;
 let spImg=null,spAtt=null;const imgCache={};
 function shrink(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{const m=1280,r=Math.min(1,m/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*r);c.height=Math.round(im.height*r);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',.7))};im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('เปิดรูปไม่ได้'))};im.src=u})}
@@ -386,8 +386,50 @@ V.income=()=>{
   const y=today.getFullYear(),m=today.getMonth(),c=monthCalc(today),inc=S.income[c.k]||{};let h='';const warns=[];
   for(let d=1;d<=c.D;d++){const dt=new Date(y,m,d),t=target(dt),v=inc[pad(d)];const df=v!==undefined&&v!==''?(+v-t):null,ck=incCheck(c.k,pad(d),v);if(ck&&!ck.ok)warns.push({d,v,ns:ck.ns});
     h+=`<div class="day"><span class="num">${d} ${TH_M[m]} ${['อา','จ','อ','พ','พฤ','ศ','ส'][dt.getDay()]}</span><span class="sub num">${B(t)}</span><input type="number" inputmode="decimal" step="any" data-day="${pad(d)}" value="${v??''}" placeholder="-"><span class="num ${df===null?'':df<0?'neg':'pos'}">${ck&&!ck.ok?'⚠️':ck&&ck.ok?'✓':''}${df===null?'':(df>0?'+':'')+B(df).replace('฿-','-฿')}</span>${incBtn(c.k,pad(d))}</div>`}
-  return `<h2 style="margin-top:0">รายได้เป้ ${mname(today)}</h2><p class="sub">ได้แล้ว <b class="num">${B(c.logged)}</b> · ขาด/เกินเป้า <b class="num ${c.gap<0?'neg':'pos'}">${B(c.gap)}</b> · ช่องว่าง = ยังไม่บันทึก (คิดเป็นตามเป้าไว้ก่อน) · ใส่ยอดก่อนหักค่าน้ำมันและค่ากินเป้ · ตัวเลขสีเทา = เป้าของวันนั้น · กด 📷 แนบรูปหลักฐานรายได้ · ✓ ตรงกับรูป ⚠️ ไม่ตรง</p>${warns.map(w=>`<div class="note bad">⚠️ วันที่ ${w.d}: บันทึก <b class="num">${B(w.v)}</b> แต่ในรูปเจอ <b class="num">${w.ns.map(n=>B(n)).join(', ')||'-'}</b></div>`).join('')}${h}`;
+  return `<h2 style="margin-top:0">รายได้เป้ ${mname(today)}</h2><p class="sub">ได้แล้ว <b class="num">${B(c.logged)}</b> · ขาด/เกินเป้า <b class="num ${c.gap<0?'neg':'pos'}">${B(c.gap)}</b> · ช่องว่าง = ยังไม่บันทึก (คิดเป็นตามเป้าไว้ก่อน) · ใส่ยอดก่อนหักค่าน้ำมันและค่ากินเป้ · ตัวเลขสีเทา = เป้าของวันนั้น · กด 📷 แนบรูปหลักฐานรายได้ · ✓ ตรงกับรูป ⚠️ ไม่ตรง</p>${warns.map(w=>`<div class="note bad">⚠️ วันที่ ${w.d}: บันทึก <b class="num">${B(w.v)}</b> แต่ในรูปเจอ <b class="num">${w.ns.map(n=>B(n)).join(', ')||'-'}</b></div>`).join('')}${h}${paeCard()}`;
 };
+// ---- ต้นทุน–กำไรเป้ (Bolt) + ประมาณภาษี ----
+let paeMk=null;
+const TAXB=[[150000,0],[300000,.05],[500000,.10],[750000,.15],[1000000,.20],[2000000,.25],[5000000,.30],[Infinity,.35]];
+function pitTax(n){let t=0,lo=0;for(const[hi,r]of TAXB){if(n>lo)t+=(Math.min(n,hi)-lo)*r;lo=hi}return Math.max(0,t)}
+function boltDed(net,ns){ // หาตัวเลข "รายการหักเงิน" ในรูป = ผลรวมของรายการย่อย 2–3 ตัว
+  const a=ns.map(Number);for(let i=0;i<a.length;i++){const c=a[i];if(!(c>0&&c<net))continue;const o=a.filter((_,j)=>j!==i);
+    for(let x=0;x<o.length;x++)for(let y=x+1;y<o.length;y++){if(Math.abs(o[x]+o[y]-c)<0.011)return c;for(let z=y+1;z<o.length;z++)if(Math.abs(o[x]+o[y]+o[z]-c)<0.011)return c}}return null}
+function boltGross(mk,day){const g=((S.boltGross||{})[mk]||{})[day];if(g!==undefined&&g!==''&&g!==null)return +g;
+  const v=(S.income[mk]||{})[day],ns=((S.incOcr||{})[mk]||{})[day];if(v===undefined||v===''||!ns||!ns.length)return null;
+  for(const b of ns)for(const c of ns)if(b>c&&Math.abs(+v-(b-c))<=1.01)return +b;const d=boltDed(+v,ns);return d===null?null:Math.round((+v+d)*100)/100}
+const sumA=(l,f)=>l.reduce((a,x)=>a+(+f(x)||0),0);
+function paeMonth(mk){const inc=S.income[mk]||{},[y,m]=mk.split('-').map(Number),D=new Date(y,m,0).getDate();let net=0,gross=0,gNet=0,days=0;const miss=[];
+  for(let d=1;d<=D;d++){const k=pad(d),v=inc[k];if(v===undefined||v===''||+v<=0)continue;net+=+v;days++;const g=boltGross(mk,k);if(g===null)miss.push(d);else{gross+=g;gNet+=+v}}
+  const ov=(S.boltMonth||{})[mk]||{},fromMonth=+ov.gross>0;let comm=gross-gNet;if(fromMonth){gross=+ov.gross;comm=+ov.ded>0?+ov.ded:Math.max(0,gross-net)}
+  const sp=(S.spend||{})[mk]||[],fuel=sumA(sp.filter(x=>x.who==='เป้'&&x.cat==='fuel'),x=>x.amt),food=sumA(sp.filter(x=>x.who==='เป้'&&x.cat==='food'),x=>x.amt);
+  const oo=(S.cfg.oneoff||[]).filter(o=>o.done&&String(o.date).slice(0,7)===mk);
+  const carItems=[...sp.filter(x=>x.cat==='car').map(x=>({n:x.note||'ค่ารถ',a:+x.amt||0})),...oo.filter(o=>o.car).map(o=>({n:o.name,a:+o.amt||0})),...S.bills.filter(b=>b.car&&(b.paid||{})[mk]).map(b=>({n:b.name,a:+b.amt||0}))];
+  const car=sumA(carItems,x=>x.a),loan=sumA(oo.filter(o=>o.carloan),o=>o.amt)+sumA(S.bills.filter(b=>b.carloan&&(b.paid||{})[mk]),b=>b.amt);
+  return {mk,net,gross,comm,miss:fromMonth?[]:miss,fromMonth,days,fuel,food,car,carItems,loan,profit:net-fuel-car}}
+function paeCard(){const mks=[...new Set([...Object.keys(S.income||{}),...Object.keys(S.spend||{})])].filter(k=>Object.values(S.income[k]||{}).some(v=>+v>0)).sort().reverse();
+  const mk=paeMk&&mks.includes(paeMk)?paeMk:(mks[0]||mkey(today)),r=paeMonth(mk),[yy,mm]=mk.split('-').map(Number),mn=mname(new Date(yy,mm-1,1));
+  const row=(l,v,cls='',sub='')=>`<div class="row"><span>${l}${sub?`<div class="sub">${sub}</div>`:''}</span><span class="r num ${cls}">${v}</span></div>`;
+  const ov=(S.boltMonth||{})[mk]||{};
+  let h=`<h2>ต้นทุน–กำไรเป้ (Bolt)</h2><div class="quick"><select data-paemk>${mks.map(k=>{const[a,b]=k.split('-').map(Number);return `<option value="${k}" ${k===mk?'selected':''}>${mname(new Date(a,b-1,1))}</option>`}).join('')}</select></div>
+  <p class="sub">เดือน ${mn} · วิ่ง ${r.days} วัน · ค่าโดยสารรวมดึงจากรูปหลักฐานรายได้แต่ละวัน หรือใส่ยอดจากหน้า "รายเดือน" ในแอป Bolt ด้านล่าง (แม่นที่สุด)</p>`+
+  row('ค่าโดยสารรวม (ก่อนหักค่าคอม)',B(r.gross),'',r.fromMonth?'จากหน้า รายเดือน ใน Bolt':r.miss.length?`ยังไม่รวม ${r.miss.length} วันที่ไม่มีรูปรายละเอียดรายได้ (วันที่ ${r.miss.join(', ')})`:'')+
+  row('ค่าคอม + ค่าธรรมเนียม Bolt','−'+B(r.comm).slice(1),'neg',r.gross>0?`${Math.round(r.comm/r.gross*100)}% ของค่าโดยสาร`:'')+
+  row('<b>รายได้สุทธิจากแอป</b>',B(r.net))+
+  row('ค่าน้ำมัน','−'+B(r.fuel).slice(1),'neg','จากสลิปที่เป้บันทึก (หมวด น้ำมัน/เดินทาง)')+
+  row('ค่ารถ (ซ่อม ประกัน ยาง เช็คระยะ ทางด่วน เช่ารถ)','−'+B(r.car).slice(1),'neg',r.carItems.map(x=>esc(x.n.split(' (')[0])+' '+B(x.a)).join(' · ')||'บันทึกในหน้า ใช้จ่าย หมวด 🚗 ค่ารถ')+
+  row('<b>กำไรจากการขับ</b>',`<b>${B(r.profit)}</b>`,r.profit<0?'neg':'pos',r.days?`เฉลี่ยวันละ ${B(r.profit/r.days)}`:'')+
+  (r.loan?row('ค่างวดรถ (เงินต้น)','−'+B(r.loan).slice(1),'neg','ไม่นับเป็นค่าใช้จ่ายทางภาษี')+row('เหลือหลังค่างวดรถ',B(r.profit-r.loan),r.profit-r.loan<0?'neg':''):'')+
+  row('ค่ากินเป้',B(r.food),'','ค่าใช้จ่ายส่วนตัว ไม่นับเป็นต้นทุน');
+  h+=`<details style="margin-top:10px"><summary>ใส่ยอดจากหน้า "รายเดือน" ในแอป Bolt</summary><div class="grid2"><label>รายได้ (ยอดบนสุด)<input type="number" inputmode="decimal" step="any" data-bm="${mk}:gross" value="${ov.gross??''}"></label><label>รายการหักเงิน<input type="number" inputmode="decimal" step="any" data-bm="${mk}:ded" value="${ov.ded??''}"></label></div></details>`;
+  // ทั้งปี
+  const y=yy,ms=mks.filter(k=>k.startsWith(y+'-')).map(paeMonth),G=sumA(ms,x=>x.gross),C=sumA(ms,x=>x.comm),F=sumA(ms,x=>x.fuel),CR=sumA(ms,x=>x.car),N=sumA(ms,x=>x.net),P=sumA(ms,x=>x.profit),miss=sumA(ms,x=>x.miss.length);
+  const n60=Math.max(0,G*0.4-60000),nAct=Math.max(0,G-C-F-CR-60000),t60=pitTax(n60),tAct=pitTax(nAct),best=Math.min(t60,tAct);
+  h+=`<h2>ทั้งปี ${y+543} (สำหรับยื่นภาษีของเป้)</h2>`+row('ค่าโดยสารรวมทั้งปี',B(G),'',`${ms.length} เดือนที่มีข้อมูล${miss?` · ยังขาดรูป ${miss} วัน`:''}`)+row('รายได้สุทธิจากแอป',B(N))+row('กำไรจากการขับ',B(P),P<0?'neg':'pos')+
+  row('ภาษีโดยประมาณ · หักเหมา 60%',B(t60),'',`เงินได้สุทธิ ${B(n60)} (หักลดหย่อนส่วนตัว 60,000 แล้ว)`)+
+  row('ภาษีโดยประมาณ · หักตามจริง',B(tAct),'',`หักค่าคอม ค่าน้ำมัน ค่ารถ · ต้องมีหลักฐานครบ`)+
+  `<p class="sub">เงินได้จากการขับรถรับส่งผู้โดยสารเป็นเงินได้ 40(8) ยื่น ภ.ง.ด.90 ภายใน 31 มี.ค. ของปีถัดไป (ยื่นออนไลน์มักได้ถึงต้นเม.ย.) ถ้าโสดและมีเงินได้เกิน 60,000/ปี ต้องยื่นแม้ไม่ต้องเสียภาษี · ตอนนี้แบบที่ประหยัดกว่าคือ <b>${t60<=tAct?'หักเหมา 60%':'หักตามจริง'}</b> (${B(best)}) · ตัวเลขนี้เป็นการประมาณ ยังไม่รวมลดหย่อนอื่น เช่น ประกันสังคม ประกันชีวิต</p>`;
+  return h}
 V.debts=()=>{
   const po=payoff();const ds=[...S.debts].sort((a,b)=>a.order-b.order);
   return `<h2 style="margin-top:0">ลำดับคืนหนี้</h2><p class="sub">เงินเหลือแต่ละเดือนจะไล่จ่ายจากบนลงล่าง กด ▲▼ เพื่อสลับลำดับ หนี้ที่มีดอกเบี้ยควรอยู่บนสุด</p>`+
@@ -489,6 +531,8 @@ document.addEventListener('change',async e=>{const t=e.target;
     if(kind==='bill')return mut(st=>{const b=st.bills.find(x=>x.id===id);if(b)b.move={...(b.move||{}),[k]:nd}});
     if(kind==='oneoff')return mut(st=>{const o=(st.cfg.oneoff||[]).find(x=>x.id===id);if(o)o.date=nd});
     if(kind==='due')return mut(st=>{const d=st.debts.find(x=>x.id===id);if(d)d.due=nd});}
+  if(t.dataset.paemk!==undefined){paeMk=t.value;return route()}
+  if(t.dataset.bm){const[mk,f]=t.dataset.bm.split(':'),v=t.value===''?null:+t.value;return mut(st=>{st.boltMonth=st.boltMonth||{};const o=st.boltMonth[mk]||(st.boltMonth[mk]={});if(v===null)delete o[f];else o[f]=v})}
   if(t.dataset.day)return setIncome(t.dataset.day,t.value);
   if(t.dataset.f2){const k2=t.dataset.f2,v=k2==='amt'?(+t.value||0):t.value;return mut(st=>{st.cfg.food2={...(st.cfg.food2||{}),[k2]:v}})}
   if(t.dataset.extra){const k=t.dataset.extra,v=+t.value||0;return mut(st=>{st.cfg.extra={...(st.cfg.extra||{}),[k]:v}})}
