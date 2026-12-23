@@ -9,4 +9,4 @@ crons = ["0 0 * * *"]
 [[d1_databases]]
 binding = "DB"
 database_name = "money-bot"
-database_id = "ใส่ DATABASE ID ที่นี่"
+database_id = "a37e7fc8-e79b-4ff2-a86a-0b197523aa68"
