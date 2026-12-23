@@ -65,6 +65,7 @@ function parse1(t) {
   const low = t.toLowerCase();
   if (/^(ช่วย|help|วิธีใช้|เมนู|\?)$/.test(low)) return { cmd: 'help' };
   if (/^(ตั้งค่า|ตั้งค่าเตือน|setting|settings)$/.test(low)) return { cmd: 'settings' };
+  if (/^(แอป|แอพ|แดชบอร์ด|dashboard|app)$/.test(low)) return { cmd: 'app' };
   if (/^(เริ่ม|เริ่มต้น|start|สวัสดี|หวัดดี)$/.test(low)) return { cmd: 'welcome' };
   if (/^ตั้งค่าเสร็จแล้ว$/.test(low)) return { cmd: 'setdone' };
   if (/^(วิเคราะห์|วิเคราะห์การใช้เงิน|สรุปสัปดาห์|วิเคราะห์\s*สัปดาห์)$/.test(low)) return { cmd: 'analyze', days: 7 };
@@ -157,6 +158,7 @@ const HELP = [
   '• สรุปเดือนนี้: สรุป',
   '• ลบรายการล่าสุด: ลบ',
   '• 10 รายการล่าสุด: รายการ',
+  '• เปิดแดชบอร์ด: แอป',
   '• วิเคราะห์การใช้เงิน: วิเคราะห์ (หรือ วิเคราะห์ เดือน)',
   '',
   'บิลรายเดือน',
@@ -272,6 +274,7 @@ export async function handle(env, user, text, now = bkk(), name) {
   switch (c.cmd) {
     case 'help': return HELP;
     case 'welcome': return [welcomeCard(me.name)];
+    case 'app': return { app: true };
     case 'settings': { const st = await getSettings(env, all, run, hh); return [settingsCard(st)]; }
     case 'setdone': {
       const st = await getSettings(env, all, run, hh); await run(env, `UPDATE settings SET onboarded=1 WHERE user=?`, hh);
@@ -557,15 +560,29 @@ function appButton(link, label = '📱 เปิดแอป Ngern Rao') {
   return { type: 'button', style: 'primary', color: '#2D6FD6', height: 'sm', action: { type: 'uri', label, uri: link } };
 }
 
-const MENU_IMG = 'https://raw.githubusercontent.com/warisarakwang-hash/China-trip/main/linebot/richmenu.png';
+const LIFF_HTML = `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ngern Rao</title>
+<style>body{margin:0;font-family:-apple-system,system-ui,sans-serif;background:#2D6FD6;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center}p{opacity:.85}</style></head>
+<body><div><h2>Ngern Rao</h2><p id="m">กำลังเปิดแดชบอร์ด…</p></div>
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script>
+const m=document.getElementById('m');
+liff.init({liffId:'__LIFF_ID__'}).then(async()=>{
+  if(!liff.isLoggedIn()){liff.login({redirectUri:location.href});return}
+  const r=await fetch('/api/liff',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:liff.getIDToken()})});
+  const j=await r.json(); if(j.link) location.replace(j.link); else m.textContent=j.error||'เปิดไม่ได้ ลองใหม่อีกครั้ง';
+}).catch(e=>{m.textContent='เปิดไม่ได้: '+e.message});
+</script></body></html>`;
+
+const MENU_IMG = 'https://raw.githubusercontent.com/warisarakwang-hash/China-trip/main/linebot/richmenu.png?v=2';
 const area = (x, y, w, h, text) => ({ bounds: { x, y, width: w, height: h }, action: { type: 'message', text } });
+const uriArea = (x, y, w, h, uri) => ({ bounds: { x, y, width: w, height: h }, action: { type: 'uri', uri } });
 async function setupMenu(env) {
   const H = { Authorization: 'Bearer ' + (await token(env)) };
   const old = await (await fetch('https://api.line.me/v2/bot/richmenu/list', { headers: H })).json();
   const body = { size: { width: 2500, height: 1686 }, selected: true, name: 'ngern-rao-main', chatBarText: 'เมนู', areas: [
     area(0, 0, 1250, 1027, 'จด'), area(1250, 0, 607, 527, 'วันนี้'), area(1857, 0, 643, 527, 'สรุป'),
-    area(1250, 527, 607, 500, 'บิล'), area(1857, 527, 643, 500, 'รายการ'),
-    area(0, 1027, 1250, 659, 'ตั้งบิล'), area(1250, 1027, 607, 659, 'ลบ'), area(1857, 1027, 643, 659, 'ช่วย')] };
+    area(1250, 527, 607, 500, 'บิล'), (env.LIFF_ID ? uriArea(1857, 527, 643, 500, 'https://liff.line.me/' + env.LIFF_ID) : area(1857, 527, 643, 500, 'แอป')),
+    area(0, 1027, 1250, 659, 'ตั้งบิล'), area(1250, 1027, 607, 659, 'ตั้งค่า'), area(1857, 1027, 643, 659, 'ช่วย')] };
   const r = await fetch('https://api.line.me/v2/bot/richmenu', { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!r.ok) return 'create ' + r.status + ' ' + (await r.text());
   const { richMenuId } = await r.json();
@@ -582,6 +599,16 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === 'GET' && url.pathname === '/setup-richmenu') return new Response(await setupMenu(env));
+    if (url.pathname === '/liff') return new Response(LIFF_HTML.replace('__LIFF_ID__', env.LIFF_ID || ''), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+    if (url.pathname === '/api/liff' && req.method === 'POST') {
+      const { t } = await req.json().catch(() => ({}));
+      if (!t || !env.LOGIN_CHANNEL_ID) return Response.json({ error: 'ยังไม่ได้ตั้งค่า LIFF' }, { status: 400 });
+      const v = await fetch('https://api.line.me/oauth2/v2.1/verify', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ id_token: t, client_id: env.LOGIN_CHANNEL_ID }) });
+      if (!v.ok) return Response.json({ error: 'ยืนยันตัวตนไม่ผ่าน ลองปิดแล้วเปิดใหม่' }, { status: 401 });
+      const p = await v.json();
+      await ensure(env); await member(env, p.sub, p.name);
+      return Response.json({ link: await appLink(env, p.sub, url.origin) });
+    }
     if (url.pathname === '/app') return new Response(APP_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
     if (url.pathname === '/join') return new Response(JOIN_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
     if (url.pathname === '/api/join' && req.method === 'POST') {
@@ -631,6 +658,14 @@ export default {
                 { type: 'text', text: 'ส่งลิงก์นี้ให้คนในบ้าน (เช่น แฟน) เปิดในมือถือ ใส่ชื่อแล้วจะเห็นและจดรายการชุดเดียวกับคุณ ไม่ต้องมี LINE ก็ใช้ได้', size: 'sm', color: '#6B7A90', wrap: true },
                 { type: 'text', text: link, size: 'xs', color: '#2D6FD6', wrap: true }] },
               footer: { type: 'box', layout: 'vertical', paddingAll: '10px', contents: [appButton(link, 'เปิดลิงก์ชวน')] } } };
+          }
+          if (out && out.app) {
+            const link = await appLink(env, user, new URL(req.url).origin);
+            out = { type: 'flex', altText: 'เปิดแดชบอร์ด Ngern Rao', contents: { type: 'bubble', size: 'kilo',
+              body: { type: 'box', layout: 'vertical', spacing: 'sm', paddingAll: '18px', contents: [
+                { type: 'text', text: '📱 แดชบอร์ดของบ้านเรา', weight: 'bold', color: '#10233F' },
+                { type: 'text', text: 'กราฟ รายการ บิล และหนี้ทั้งหมด', size: 'sm', color: '#6B7A90', wrap: true }] },
+              footer: { type: 'box', layout: 'vertical', paddingAll: '10px', contents: [appButton(link, 'เปิดแดชบอร์ด')] } } };
           }
           if (typeof out === 'string' && /^(📊|🧾 10|🧾 บิล|📅|💳 หนี้คงเหลือ)/.test(out)) {
             const link = await appLink(env, user, new URL(req.url).origin);
