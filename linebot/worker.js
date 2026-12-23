@@ -4,7 +4,7 @@
 // Binding: DB (D1)
 
 import { APP_HTML, JOIN_HTML } from './app.js';
-import { FORECAST_SQL, enough, shortWarn, kvSet } from './forecast.js';
+import { FORECAST_SQL, enough, shortWarn, kvSet, kvGet, parseDay } from './forecast.js';
 import { SETTINGS_SQL, getSettings, settingsCard, welcomeCard, analyze } from './settings.js';
 
 const TZ_OFFSET = 7 * 3600 * 1000; // Asia/Bangkok
@@ -71,8 +71,14 @@ function parse1(t) {
   if ((mm = t.match(/^(?:เงินตอนนี้|ยอดเงิน|มีเงิน|เงินคงเหลือ|เงินที่มี)\s*([\d,]+(?:\.\d+)?)\s*(?:บาท)?$/))) return { cmd: 'setbal', amt: num(mm[1]) };
   if ((mm = t.match(/^งบ(?:ต่อ)?วันละ\s*([\d,]+)\s*(?:บาท)?$/))) return { cmd: 'budget', amt: num(mm[1]) };
   if (/^(ยกเลิกงบวันละ|ลบงบวันละ)$/.test(low)) return { cmd: 'budget', amt: 0 };
+  if ((mm = t.match(/^(?:รายได้|รายรับ)(?:ไม่ประจำ)?(?:เฉลี่ย)?วันละ\s*([\d,]+)\s*(?:บาท)?$/))) return { cmd: 'extra', amt: num(mm[1]) };
+  if (/^(ยกเลิกรายได้วันละ|ยกเลิกรายรับวันละ)$/.test(low)) return { cmd: 'extra', amt: null };
   if ((mm = t.match(/^(เงินเดือน)\s*([\d,]+(?:\.\d+)?)\s*(?:บาท)?\s*(?:เข้า)?\s*(?:ทุก)?วันที่\s*(\d{1,2})$/)) || (mm = t.match(/^(?:รายรับประจำ|รายได้ประจำ)\s+(.+?)\s+([\d,]+(?:\.\d+)?)\s*(?:บาท)?\s*(?:เข้า)?\s*(?:ทุก)?วันที่\s*(\d{1,2})$/))) return { cmd: 'addincome', name: mm[1], amt: num(mm[2]), day: Math.min(31, Math.max(1, +mm[3])) };
   if ((mm = t.match(/^ลบรายรับประจำ\s+(.+)$/))) return { cmd: 'delincome', name: mm[1] };
+  if (/^(แผน|แผนจ่าย)$/.test(low)) return { cmd: 'plans' };
+  if ((mm = t.match(/^ลบแผน\s*(\d+)$/))) return { cmd: 'delplan', n: +mm[1] };
+  if ((mm = t.match(/^(?:แผน|แผนจ่าย|วางแผน)\s+(\S+(?:\s*(?:ม\.?ค\.?|ก\.?พ\.?|มี\.?ค\.?|เม\.?ย\.?|พ\.?ค\.?|มิ\.?ย\.?|ก\.?ค\.?|ส\.?ค\.?|ก\.?ย\.?|ต\.?ค\.?|พ\.?ย\.?|ธ\.?ค\.?))?)\s+(.+?)\s+(\+?)([\d,]+(?:\.\d+)?)\s*(?:บาท)?$/))) return { cmd: 'addplan', when: mm[1], name: mm[2], amt: num(mm[4]) * (mm[3] ? -1 : 1) };
+  if ((mm = t.match(/^เลื่อน\s*(.+?)\s+(?:ไป|เป็น)\s*(?:วันที่\s*)?(.+)$/))) return { cmd: 'move', name: mm[1], when: mm[2] };
   if (/^ลบข้อมูลทั้งหมด$/.test(low)) return { cmd: 'wipeask' };
   if (/^ยืนยันลบข้อมูลทั้งหมด$/.test(low)) return { cmd: 'wipe' };
   if (/^(รีเซ็ตลิงก์|รีเซ็ตลิงค์|เปลี่ยนลิงก์)$/.test(low)) return { cmd: 'relink' };
@@ -175,7 +181,10 @@ const HELP = [
   '• บอกเงินที่มี: เงินตอนนี้ 3500',
   '• ตั้งรายรับประจำ: เงินเดือน 25000 วันที่ 25',
   '• ตั้งงบ: งบวันละ 300',
+  '• รายได้ไม่ประจำ: รายได้วันละ 2500',
   '• ดูว่าพอไหม: พอไหม',
+  '• แผนจ่ายครั้งเดียว: แผน 27/12 วัคซีนแมว 700',
+  '• เลื่อนจ่าย: เลื่อน ค่าเน็ต ไป 10/1',
   '• เปิดแดชบอร์ด: แอป',
   '• วิเคราะห์การใช้เงิน: วิเคราะห์ (หรือ วิเคราะห์ เดือน)',
   '',
@@ -307,6 +316,11 @@ export async function handle(env, user, text, now = bkk(), name) {
       await kvSet(env, run, 'daily:' + hh, c.amt);
       return c.amt ? `👍 ตั้งงบใช้จ่ายทั่วไปวันละ ${baht(c.amt)} (ไม่รวมบิล/หนี้)` : 'ยกเลิกงบวันละแล้ว บอทจะใช้ค่าเฉลี่ยจากที่จดแทน';
     }
+    case 'extra': {
+      if (c.amt === null) { await run(env, `DELETE FROM kv WHERE k=?`, 'extra:' + hh); return 'ยกเลิกแล้ว บอทจะใช้รายรับไม่ประจำเฉลี่ยจากที่จดแทน'; }
+      await kvSet(env, run, 'extra:' + hh, c.amt);
+      return `👍 คาดรายรับไม่ประจำ (เช่น ขับรถ ขายของ) วันละ ${baht(c.amt)}\nบอทจะเทียบกับที่ได้จริงให้ใน "พอไหม"`;
+    }
     case 'addincome': {
       const [ex] = await all(env, `SELECT id FROM incomes WHERE hh=? AND active=1 AND name=?`, hh, c.name);
       if (ex) await run(env, `UPDATE incomes SET amt=?, day=? WHERE id=?`, c.amt, c.day, ex.id);
@@ -326,8 +340,8 @@ export async function handle(env, user, text, now = bkk(), name) {
       if (hh === user) {
         await run(env, `DELETE FROM tx WHERE ${M}`, hh);
         await run(env, `DELETE FROM paid WHERE bill IN (SELECT id FROM bills WHERE user=?)`, hh);
-        for (const q of ['DELETE FROM bills WHERE user=?', 'DELETE FROM debts WHERE hh=?', 'DELETE FROM reminders WHERE hh=?', 'DELETE FROM settings WHERE user=?', 'DELETE FROM incomes WHERE hh=?', 'DELETE FROM members WHERE hh=?']) await run(env, q, hh);
-        for (const k of ['bal:', 'daily:', 'nudge:', 'lv:', 'lv:join:']) await run(env, `DELETE FROM kv WHERE k=?`, k + hh);
+        for (const q of ['DELETE FROM plans WHERE hh=?', 'DELETE FROM bills WHERE user=?', 'DELETE FROM debts WHERE hh=?', 'DELETE FROM reminders WHERE hh=?', 'DELETE FROM settings WHERE user=?', 'DELETE FROM incomes WHERE hh=?', 'DELETE FROM members WHERE hh=?']) await run(env, q, hh);
+        for (const k of ['bal:', 'daily:', 'extra:', 'move:', 'nudge:', 'lv:', 'lv:join:']) await run(env, `DELETE FROM kv WHERE k=?`, k + hh);
         return '🗑️ ลบข้อมูลทั้งหมดแล้ว\nลิงก์แอปและลิงก์ชวนเดิมใช้ไม่ได้อีก ถ้าจะเริ่มใหม่พิมพ์ "เริ่ม" ได้เลย';
       }
       await run(env, `DELETE FROM tx WHERE user=?`, user);
@@ -340,6 +354,40 @@ export async function handle(env, user, text, now = bkk(), name) {
       return { app: true, note: '🔒 เปลี่ยนลิงก์แล้ว ลิงก์เก่าที่เคยส่งหรือบันทึกไว้จะเปิดไม่ได้' + (hh === user ? ' (รวมลิงก์ชวน ถ้าจะชวนใครใหม่ พิมพ์ "เชิญ")' : '') };
     }
     case 'privacy': return { privacy: true };
+    case 'addplan': {
+      const d = parseDay(c.when, now);
+      if (!d) return 'ไม่เข้าใจวันที่ ลองแบบนี้: แผน 27/12 วัคซีนแมว 700';
+      await run(env, `INSERT INTO plans (hh, name, amt, date) VALUES (?,?,?,?)`, hh, c.name, c.amt, d);
+      return `🗓️ ใส่แผนแล้ว: ${thDate(d)} ${c.name} ${c.amt < 0 ? 'รับ ' + baht(-c.amt) : baht(c.amt)}\nพิมพ์ "พอไหม" ดูผลกับเงินที่มี`;
+    }
+    case 'plans': {
+      const ps = await all(env, `SELECT * FROM plans WHERE hh=? AND active=1 AND date>=? ORDER BY date, id`, hh, date);
+      if (!ps.length) return '🗓️ ยังไม่มีแผนจ่ายครั้งเดียว\nเพิ่มแบบนี้: แผน 27/12 วัคซีนแมว 700\nเงินที่จะได้รับ ใส่ + เช่น: แผน 28/12 เบิกค่าเดินทาง +1171';
+      return ['🗓️ แผนจ่าย/รับครั้งเดียว', '', ...ps.slice(0, 40).map((p, i) => `${i + 1}. ${thDate(p.date)} ${p.name} ${p.amt < 0 ? '+' + baht(-p.amt) : baht(p.amt)}`), ...(ps.length > 40 ? [`…และอีก ${ps.length - 40} รายการ`] : []), '', 'ลบพิมพ์ "ลบแผน 1"'].join('\n');
+    }
+    case 'delplan': {
+      const ps = await all(env, `SELECT * FROM plans WHERE hh=? AND active=1 AND date>=? ORDER BY date, id`, hh, date);
+      const p = ps[c.n - 1];
+      if (!p) return 'ไม่เจอแผนลำดับนี้ พิมพ์ "แผน" เพื่อดูรายการ';
+      await run(env, `UPDATE plans SET active=0 WHERE id=?`, p.id);
+      return `🗑️ ลบแผน "${p.name}" แล้ว`;
+    }
+    case 'move': {
+      const d = parseDay(c.when, now);
+      if (!d) return 'ไม่เข้าใจวันที่ ลองแบบนี้: เลื่อน ค่าเน็ต ไป 10/1';
+      const b = await findBill(env, hh, c.name), dbt = b ? null : await findDebt(env, hh, c.name);
+      const inc = b || dbt ? null : findBy(await all(env, `SELECT * FROM incomes WHERE hh=? AND active=1`, hh), c.name);
+      const it = b || dbt || inc;
+      if (!it) return `ไม่เจอบิล หนี้ หรือรายรับชื่อ "${c.name}"`;
+      // เลื่อนงวดที่ยังไม่จ่ายงวดถัดไป (เดือนนี้ถ้ายังไม่จ่าย ไม่งั้นเดือนหน้า)
+      const st = b ? (await billStatus(env, hh, now)).find((x) => x.id === b.id) : null;
+      const nx = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+      const k = b && st.paid ? ym(nx) : (inc && it.day < now.getUTCDate() ? ym(nx) : ym(now));
+      const mv = JSON.parse((await kvGet(env, all, 'move:' + hh)) || '{}');
+      mv[(b ? 'b' : dbt ? 'd' : 'i') + it.id + '|' + k] = d;
+      await kvSet(env, run, 'move:' + hh, JSON.stringify(mv));
+      return `📆 เลื่อน "${it.name}" งวด ${thDate(k + '-01').split(' ')[1]} ไปวันที่ ${thDate(d)} แล้ว\nพิมพ์ "พอไหม" ดูผล`;
+    }
     case 'settings': { const st = await getSettings(env, all, run, hh); return [settingsCard(st)]; }
     case 'setdone': {
       const st = await getSettings(env, all, run, hh); await run(env, `UPDATE settings SET onboarded=1 WHERE user=?`, hh);
