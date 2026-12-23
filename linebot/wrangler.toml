@@ -1,6 +1,11 @@
 name = "kwang-money-bot"
 main = "worker.js"
 compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = true
 
 # เตือนบิลทุกวัน 07:00 เวลาไทย (00:00 UTC)
 [triggers]
