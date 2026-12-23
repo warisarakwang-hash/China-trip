@@ -1,5 +1,5 @@
 // การตั้งค่าการเตือน + การวิเคราะห์พฤติกรรมการใช้เงิน
-export const DEFAULTS = { bill_on: 1, bill_hour: 7, nudge_on: 1, nudge_hour: 20, report_on: 1, report_hour: 19 };
+export const DEFAULTS = { bill_on: 1, bill_hour: 7, nudge_on: 0, nudge_hour: 20, report_on: 1, report_hour: 19 };
 export const SETTINGS_SQL = `CREATE TABLE IF NOT EXISTS settings (user TEXT PRIMARY KEY, bill_on INTEGER, bill_hour INTEGER, nudge_on INTEGER, nudge_hour INTEGER, report_on INTEGER, report_hour INTEGER, onboarded INTEGER DEFAULT 0)`;
 
 const C = { ink: '#10233F', muted: '#6B7A90', blue: '#2D6FD6', green: '#1E9E7A', line: '#E3EAF3', soft: '#E8F0FC' };
@@ -49,10 +49,12 @@ export function welcomeCard(name) {
       { type: 'text', text: `สวัสดี${name ? ' ' + name : ''} 👋`, color: '#FFFFFF', weight: 'bold', size: 'xl', wrap: true },
       { type: 'text', text: 'Ngern Rao ช่วยจดเงิน เตือนจ่าย และดูว่าเงินไปไหน', color: '#DCE8FB', size: 'sm', wrap: true }] },
     body: { type: 'box', layout: 'vertical', spacing: 'lg', paddingAll: '18px', contents: [
-      step(1, 'จดง่าย ๆ แค่พิมพ์', 'ข้าว 55 · น้ำมัน 300 · +3000 เงินเดือน'),
+      step(1, 'บอกเงินที่มีกับวันเงินเข้า', 'เงินตอนนี้ 3500 · เงินเดือน 25000 วันที่ 25'),
       step(2, 'ตั้งบิลและหนี้ไว้ครั้งเดียว', 'บิล ค่าเน็ต 590 วันที่ 5 · หนี้ บัตร 20000 ขั้นต่ำ 1000 วันที่ 25'),
-      step(3, 'ปล่อยให้บอทเตือน', 'เตือนบิล เตือนให้จด และสรุปวิเคราะห์ทุกสัปดาห์'),
-      step(4, 'ใช้ด้วยกันทั้งบ้าน', 'พิมพ์ "เชิญ" เพื่อชวนคนในบ้าน ไม่ต้องมี LINE ก็ใช้ได้')] },
+      step(3, 'ถาม "พอไหม" ได้ทุกเมื่อ', 'บอกว่าใช้ได้วันละเท่าไรจนเงินเข้า และวันไหนเงินจะขาด'),
+      step(4, 'จดง่าย ๆ แค่พิมพ์', 'ข้าว 55 · +3000 ขายของ'),
+      step(5, 'ใช้ด้วยกันทั้งบ้าน', 'พิมพ์ "เชิญ" ชวนคนในบ้าน ไม่ต้องมี LINE ก็ใช้ได้'),
+      { type: 'text', text: '🔒 เก็บแค่ที่คุณพิมพ์ ไม่ขอรหัสธนาคาร ไม่ขายข้อมูล · พิมพ์ "ความเป็นส่วนตัว"', size: 'xxs', color: C.muted, wrap: true }] },
     footer: { type: 'box', layout: 'vertical', paddingAll: '12px', contents: [
       { type: 'button', style: 'primary', color: C.blue, action: { type: 'message', label: 'ต่อไป: ตั้งค่าการเตือน', text: 'ตั้งค่า' } }] } } };
 }

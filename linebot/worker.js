@@ -4,6 +4,7 @@
 // Binding: DB (D1)
 
 import { APP_HTML, JOIN_HTML } from './app.js';
+import { FORECAST_SQL, enough, shortWarn, kvSet } from './forecast.js';
 import { SETTINGS_SQL, getSettings, settingsCard, welcomeCard, analyze } from './settings.js';
 
 const TZ_OFFSET = 7 * 3600 * 1000; // Asia/Bangkok
@@ -20,7 +21,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS debts (id INTEGER PRIMARY KEY AUTOINCREMENT, hh TEXT, name TEXT, bal REAL, start REAL, minpay REAL, day INTEGER, active INTEGER DEFAULT 1)`,
 ];
 SCHEMA.push(`CREATE TABLE IF NOT EXISTS reminders (id INTEGER PRIMARY KEY AUTOINCREMENT, hh TEXT, user TEXT, date TEXT, day INTEGER, hour INTEGER, text TEXT, active INTEGER DEFAULT 1)`);
-SCHEMA.push(SETTINGS_SQL);
+SCHEMA.push(SETTINGS_SQL, ...FORECAST_SQL);
 const MIGRATE = [`ALTER TABLE tx ADD COLUMN debt INTEGER`];
 const M = `user IN (SELECT user FROM members WHERE hh=?)`;
 
@@ -65,6 +66,17 @@ function parse1(t) {
   const low = t.toLowerCase();
   if (/^(ช่วย|help|วิธีใช้|เมนู|\?)$/.test(low)) return { cmd: 'help' };
   if (/^(ตั้งค่า|ตั้งค่าเตือน|setting|settings)$/.test(low)) return { cmd: 'settings' };
+  if (/^(เดือนนี้)?(เงิน)?พอ(ไหม|มั้ย|มั๊ย|ป่าว|ปะ)\??$/.test(low)) return { cmd: 'enough' };
+  let mm;
+  if ((mm = t.match(/^(?:เงินตอนนี้|ยอดเงิน|มีเงิน|เงินคงเหลือ|เงินที่มี)\s*([\d,]+(?:\.\d+)?)\s*(?:บาท)?$/))) return { cmd: 'setbal', amt: num(mm[1]) };
+  if ((mm = t.match(/^งบ(?:ต่อ)?วันละ\s*([\d,]+)\s*(?:บาท)?$/))) return { cmd: 'budget', amt: num(mm[1]) };
+  if (/^(ยกเลิกงบวันละ|ลบงบวันละ)$/.test(low)) return { cmd: 'budget', amt: 0 };
+  if ((mm = t.match(/^(เงินเดือน)\s*([\d,]+(?:\.\d+)?)\s*(?:บาท)?\s*(?:เข้า)?\s*(?:ทุก)?วันที่\s*(\d{1,2})$/)) || (mm = t.match(/^(?:รายรับประจำ|รายได้ประจำ)\s+(.+?)\s+([\d,]+(?:\.\d+)?)\s*(?:บาท)?\s*(?:เข้า)?\s*(?:ทุก)?วันที่\s*(\d{1,2})$/))) return { cmd: 'addincome', name: mm[1], amt: num(mm[2]), day: Math.min(31, Math.max(1, +mm[3])) };
+  if ((mm = t.match(/^ลบรายรับประจำ\s+(.+)$/))) return { cmd: 'delincome', name: mm[1] };
+  if (/^ลบข้อมูลทั้งหมด$/.test(low)) return { cmd: 'wipeask' };
+  if (/^ยืนยันลบข้อมูลทั้งหมด$/.test(low)) return { cmd: 'wipe' };
+  if (/^(รีเซ็ตลิงก์|รีเซ็ตลิงค์|เปลี่ยนลิงก์)$/.test(low)) return { cmd: 'relink' };
+  if (/^(นโยบาย|ความเป็นส่วนตัว|privacy|ข้อมูลของฉัน)$/.test(low)) return { cmd: 'privacy' };
   if (/^(แอป|แอพ|แดชบอร์ด|dashboard|app)$/.test(low)) return { cmd: 'app' };
   if (/^(เริ่ม|เริ่มต้น|start|สวัสดี|หวัดดี)$/.test(low)) return { cmd: 'welcome' };
   if (/^ตั้งค่าเสร็จแล้ว$/.test(low)) return { cmd: 'setdone' };
@@ -158,6 +170,12 @@ const HELP = [
   '• สรุปเดือนนี้: สรุป',
   '• ลบรายการล่าสุด: ลบ',
   '• 10 รายการล่าสุด: รายการ',
+  '',
+  'เงินพอไหม 💰',
+  '• บอกเงินที่มี: เงินตอนนี้ 3500',
+  '• ตั้งรายรับประจำ: เงินเดือน 25000 วันที่ 25',
+  '• ตั้งงบ: งบวันละ 300',
+  '• ดูว่าพอไหม: พอไหม',
   '• เปิดแดชบอร์ด: แอป',
   '• วิเคราะห์การใช้เงิน: วิเคราะห์ (หรือ วิเคราะห์ เดือน)',
   '',
@@ -184,6 +202,11 @@ const HELP = [
   '• ดู/ลบการเตือน: เตือน',
   '',
   'ทุกเช้า 7 โมง บอทจะเตือนบิลและหนี้ที่ถึงกำหนดภายใน 3 วัน',
+  '',
+  'ความเป็นส่วนตัว 🔒',
+  '• อ่านนโยบาย: ความเป็นส่วนตัว',
+  '• เปลี่ยนลิงก์แอป: รีเซ็ตลิงก์',
+  '• ลบทุกอย่าง: ลบข้อมูลทั้งหมด',
 ].join('\n');
 
 // ---------- cards ----------
@@ -275,6 +298,48 @@ export async function handle(env, user, text, now = bkk(), name) {
     case 'help': return HELP;
     case 'welcome': return [welcomeCard(me.name)];
     case 'app': return { app: true };
+    case 'enough': return await enough(env, all, M, hh, now);
+    case 'setbal': {
+      await kvSet(env, run, 'bal:' + hh, JSON.stringify({ amt: c.amt, ts: Date.now() }));
+      return `👍 บันทึกเงินที่มีตอนนี้ ${baht(c.amt)}\nต่อจากนี้รายการที่จดจะบวก/ลบจากยอดนี้ให้เอง\n\n` + await enough(env, all, M, hh, now);
+    }
+    case 'budget': {
+      await kvSet(env, run, 'daily:' + hh, c.amt);
+      return c.amt ? `👍 ตั้งงบใช้จ่ายทั่วไปวันละ ${baht(c.amt)} (ไม่รวมบิล/หนี้)` : 'ยกเลิกงบวันละแล้ว บอทจะใช้ค่าเฉลี่ยจากที่จดแทน';
+    }
+    case 'addincome': {
+      const [ex] = await all(env, `SELECT id FROM incomes WHERE hh=? AND active=1 AND name=?`, hh, c.name);
+      if (ex) await run(env, `UPDATE incomes SET amt=?, day=? WHERE id=?`, c.amt, c.day, ex.id);
+      else await run(env, `INSERT INTO incomes (hh, name, amt, day) VALUES (?,?,?,?)`, hh, c.name, c.amt, c.day);
+      return `💵 ตั้งรายรับประจำ: ${c.name} ${baht(c.amt)} ทุกวันที่ ${c.day}\n\nพิมพ์ "พอไหม" ดูว่าใช้ได้วันละเท่าไร` + ((await all(env, `SELECT 1 FROM kv WHERE k=?`, 'bal:' + hh)).length ? '' : '\nแต่บอกเงินที่มีตอนนี้ก่อน เช่น "เงินตอนนี้ 3500"');
+    }
+    case 'delincome': {
+      const r = findBy(await all(env, `SELECT * FROM incomes WHERE hh=? AND active=1`, hh), c.name);
+      if (!r) return 'ไม่เจอรายรับประจำชื่อนี้';
+      await run(env, `UPDATE incomes SET active=0 WHERE id=?`, r.id);
+      return `🗑️ ลบรายรับประจำ "${r.name}" แล้ว`;
+    }
+    case 'wipeask': return hh === user
+      ? '⚠️ ลบข้อมูลทั้งหมดของบ้านนี้\nรายการ บิล หนี้ การเตือน และสมาชิกที่ชวนมา จะถูกลบถาวร กู้คืนไม่ได้\n\nถ้าแน่ใจ พิมพ์: ยืนยันลบข้อมูลทั้งหมด'
+      : '⚠️ ลบข้อมูลของคุณ\nรายการที่คุณจด และการเป็นสมาชิกบ้านนี้ จะถูกลบถาวร (ข้อมูลของคนอื่นในบ้านยังอยู่)\n\nถ้าแน่ใจ พิมพ์: ยืนยันลบข้อมูลทั้งหมด';
+    case 'wipe': {
+      if (hh === user) {
+        await run(env, `DELETE FROM tx WHERE ${M}`, hh);
+        await run(env, `DELETE FROM paid WHERE bill IN (SELECT id FROM bills WHERE user=?)`, hh);
+        for (const q of ['DELETE FROM bills WHERE user=?', 'DELETE FROM debts WHERE hh=?', 'DELETE FROM reminders WHERE hh=?', 'DELETE FROM settings WHERE user=?', 'DELETE FROM incomes WHERE hh=?', 'DELETE FROM members WHERE hh=?']) await run(env, q, hh);
+        for (const k of ['bal:', 'daily:', 'nudge:', 'lv:', 'lv:join:']) await run(env, `DELETE FROM kv WHERE k=?`, k + hh);
+        return '🗑️ ลบข้อมูลทั้งหมดแล้ว\nลิงก์แอปและลิงก์ชวนเดิมใช้ไม่ได้อีก ถ้าจะเริ่มใหม่พิมพ์ "เริ่ม" ได้เลย';
+      }
+      await run(env, `DELETE FROM tx WHERE user=?`, user);
+      await run(env, `DELETE FROM members WHERE user=?`, user);
+      return '🗑️ ลบข้อมูลของคุณแล้ว และออกจากบ้านเดิมแล้ว';
+    }
+    case 'relink': {
+      await kvSet(env, run, 'lv:' + user, crypto.getRandomValues(new Uint32Array(1))[0].toString(36));
+      if (hh === user) await kvSet(env, run, 'lv:join:' + hh, crypto.getRandomValues(new Uint32Array(1))[0].toString(36));
+      return { app: true, note: '🔒 เปลี่ยนลิงก์แล้ว ลิงก์เก่าที่เคยส่งหรือบันทึกไว้จะเปิดไม่ได้' + (hh === user ? ' (รวมลิงก์ชวน ถ้าจะชวนใครใหม่ พิมพ์ "เชิญ")' : '') };
+    }
+    case 'privacy': return { privacy: true };
     case 'settings': { const st = await getSettings(env, all, run, hh); return [settingsCard(st)]; }
     case 'setdone': {
       const st = await getSettings(env, all, run, hh); await run(env, `UPDATE settings SET onboarded=1 WHERE user=?`, hh);
@@ -513,6 +578,8 @@ export async function setPostback(env, user, pb) {
 }
 
 async function sign(env, user) {
+  const [lv] = await all(env, `SELECT v FROM kv WHERE k=?`, 'lv:' + user);
+  if (lv) user = user + ':' + lv.v;
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.LINE_CHANNEL_SECRET + ':app'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(user)));
   return btoa(String.fromCharCode(...mac.slice(0, 18))).replace(/\+/g, '-').replace(/\//g, '_');
@@ -538,7 +605,8 @@ async function apiData(env, user, m) {
   const days = k === cur ? now.getUTCDate() : new Date(Date.UTC(y, mo, 0)).getUTCDate();
   const bills = (await billStatus(env, hh, now)).map((b) => ({ id: b.id, name: b.name, amt: b.amt, day: b.day, paid: b.paid, left: b.left }));
   const debts = (await debtStatus(env, hh, now)).map((d) => ({ id: d.id, name: d.name, bal: d.bal, start: Math.max(d.start, d.bal), minpay: d.minpay, day: d.day, done: d.done, paidMonth: d.paidMonth, months: d.months }));
-  return { ym: k, now: cur, days, me: me.name, members: members.map((x) => ({ name: x.name, line: !!x.line, me: x.user === user })), totals: { out, in: inn },
+  const enoughText = k === cur ? await enough(env, all, M, hh, now) : null;
+  return { enough: enoughText, ym: k, now: cur, days, me: me.name, members: members.map((x) => ({ name: x.name, line: !!x.line, me: x.user === user })), totals: { out, in: inn },
     cats: Object.entries(cm).map(([cat, s]) => ({ cat, s })).sort((a, b) => b.s - a.s), last6, tx, bills, debts };
 }
 async function inviteLink(env, hh, origin) { return `${origin}/join?h=${encodeURIComponent(hh)}&s=${await sign(env, 'join:' + hh)}`; }
@@ -559,6 +627,24 @@ async function apiPost(env, user, path, q, body) {
 function appButton(link, label = '📱 เปิดแอป Ngern Rao') {
   return { type: 'button', style: 'primary', color: '#2D6FD6', height: 'sm', action: { type: 'uri', label, uri: link } };
 }
+
+const hits = new Map();
+function limited(ip) { // จำกัด 120 ครั้งต่อนาทีต่อ IP (ต่อ instance)
+  const m = Math.floor(Date.now() / 60000), k = ip + ':' + m, n = (hits.get(k) || 0) + 1;
+  hits.set(k, n); if (hits.size > 5000) hits.clear();
+  return n > 120;
+}
+const PRIVACY_HTML = `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>นโยบายความเป็นส่วนตัว · Ngern Rao</title>
+<style>body{font-family:-apple-system,system-ui,sans-serif;max-width:680px;margin:0 auto;padding:24px 20px 60px;color:#10233F;line-height:1.7}h1{font-size:24px}h2{font-size:18px;margin-top:28px}li{margin:4px 0}.s{color:#6B7A90;font-size:14px}</style></head><body>
+<h1>นโยบายความเป็นส่วนตัว Ngern Rao</h1><p class="s">ปรับปรุงล่าสุด 23 ธันวาคม 2569 · ผู้ให้บริการ: วริศรา (ผู้พัฒนา Ngern Rao)</p>
+<h2>เราเก็บอะไร</h2><ul><li>รหัสผู้ใช้ LINE และชื่อที่แสดงใน LINE (เพื่อรู้ว่าข้อความมาจากใคร)</li><li>สิ่งที่คุณพิมพ์ให้บอทบันทึก: รายรับรายจ่าย บิล หนี้ รายรับประจำ เงินที่มีตอนนี้ การเตือน และการตั้งค่า</li><li>ชื่อที่สมาชิกในบ้านใส่ตอนเข้าร่วมผ่านลิงก์ชวน</li></ul>
+<h2>เราไม่เก็บ</h2><ul><li>รหัสผ่าน เลขบัญชี หรือข้อมูลเข้าแอปธนาคาร</li><li>อีเมล สลิป หรือรูปภาพ</li><li>เบอร์โทรหรือเลขบัตรประชาชน</li></ul>
+<h2>ใช้ข้อมูลทำอะไร</h2><p>เพื่อแสดงสรุป คำนวณว่าเงินพอไหม ส่งการเตือนที่คุณตั้ง และวิเคราะห์การใช้เงินให้คุณเท่านั้น เราไม่ขาย ไม่แชร์ให้บุคคลอื่น และไม่ใช้ยิงโฆษณาหรือเสนอสินเชื่อ</p>
+<h2>ใครเห็นข้อมูล</h2><p>คุณและคนที่คุณชวนเข้าบ้านเดียวกันเท่านั้น ลิงก์แอปมีรหัสเฉพาะตัว ถ้าคิดว่าลิงก์หลุด พิมพ์ "รีเซ็ตลิงก์" ในแชทเพื่อเปลี่ยนใหม่</p>
+<h2>เก็บที่ไหน</h2><p>ฐานข้อมูล Cloudflare D1 ผ่านการเชื่อมต่อแบบเข้ารหัส (HTTPS) ข้อความรับส่งผ่านระบบของ LINE</p>
+<h2>ลบข้อมูล</h2><p>พิมพ์ "ลบข้อมูลทั้งหมด" ในแชท แล้วยืนยัน ข้อมูลจะถูกลบทันทีและกู้คืนไม่ได้ ถ้าบล็อกบอทโดยไม่ลบ ข้อมูลจะยังอยู่จนกว่าคุณจะขอลบ</p>
+<h2>สิทธิของคุณ</h2><p>คุณขอดู แก้ไข หรือลบข้อมูลของตัวเองได้ตลอดตามพ.ร.บ.คุ้มครองข้อมูลส่วนบุคคล (PDPA) ติดต่อผู้พัฒนาได้ผ่านแชท Ngern Rao</p>
+</body></html>`;
 
 const LIFF_HTML = `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ngern Rao</title>
 <style>body{margin:0;font-family:-apple-system,system-ui,sans-serif;background:#2D6FD6;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center}p{opacity:.85}</style></head>
@@ -599,6 +685,8 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === 'GET' && url.pathname === '/setup-richmenu') return new Response(await setupMenu(env));
+    if (url.pathname === '/privacy') return new Response(PRIVACY_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    if (url.pathname.startsWith('/api/') && limited(req.headers.get('cf-connecting-ip') || 'x')) return Response.json({ error: 'ใช้งานถี่เกินไป รอสักครู่แล้วลองใหม่' }, { status: 429 });
     if (url.pathname === '/liff') return new Response(LIFF_HTML.replace('__LIFF_ID__', env.LIFF_ID || ''), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
     if (url.pathname === '/api/liff' && req.method === 'POST') {
       const { t } = await req.json().catch(() => ({}));
@@ -659,15 +747,22 @@ export default {
                 { type: 'text', text: link, size: 'xs', color: '#2D6FD6', wrap: true }] },
               footer: { type: 'box', layout: 'vertical', paddingAll: '10px', contents: [appButton(link, 'เปิดลิงก์ชวน')] } } };
           }
+          if (out && out.privacy) out = { type: 'flex', altText: 'ข้อมูลและความเป็นส่วนตัว', contents: { type: 'bubble', size: 'kilo',
+              body: { type: 'box', layout: 'vertical', spacing: 'sm', paddingAll: '18px', contents: [
+                { type: 'text', text: '🔒 ข้อมูลของคุณ', weight: 'bold', color: '#10233F' },
+                { type: 'text', text: 'เก็บเฉพาะที่คุณพิมพ์เอง ไม่ขอรหัสธนาคาร ไม่อ่านอีเมลหรือสลิป ไม่ขายหรือส่งต่อข้อมูล ไม่มีโฆษณาสินเชื่อ', size: 'sm', color: '#6B7A90', wrap: true },
+                { type: 'text', text: 'ลบทุกอย่าง: ลบข้อมูลทั้งหมด\nเปลี่ยนลิงก์แอป: รีเซ็ตลิงก์', size: 'sm', color: '#10233F', wrap: true }] },
+              footer: { type: 'box', layout: 'vertical', paddingAll: '10px', contents: [appButton(new URL(req.url).origin + '/privacy', 'อ่านนโยบายฉบับเต็ม')] } } };
           if (out && out.app) {
             const link = await appLink(env, user, new URL(req.url).origin);
             out = { type: 'flex', altText: 'เปิดแดชบอร์ด Ngern Rao', contents: { type: 'bubble', size: 'kilo',
               body: { type: 'box', layout: 'vertical', spacing: 'sm', paddingAll: '18px', contents: [
+                ...(out.note ? [{ type: 'text', text: out.note, size: 'sm', color: '#10233F', wrap: true }] : []),
                 { type: 'text', text: '📱 แดชบอร์ดของบ้านเรา', weight: 'bold', color: '#10233F' },
                 { type: 'text', text: 'กราฟ รายการ บิล และหนี้ทั้งหมด', size: 'sm', color: '#6B7A90', wrap: true }] },
               footer: { type: 'box', layout: 'vertical', paddingAll: '10px', contents: [appButton(link, 'เปิดแดชบอร์ด')] } } };
           }
-          if (typeof out === 'string' && /^(📊|🧾 10|🧾 บิล|📅|💳 หนี้คงเหลือ)/.test(out)) {
+          if (typeof out === 'string' && /^(📊|🧾 10|🧾 บิล|📅|💳 หนี้คงเหลือ|💰 เงินพอไหม|👍 บันทึกเงิน)/.test(out)) {
             const link = await appLink(env, user, new URL(req.url).origin);
             out = { type: 'flex', altText: out.slice(0, 300), contents: { type: 'bubble', size: 'kilo',
               body: { type: 'box', layout: 'vertical', paddingAll: '18px', contents: [{ type: 'text', text: out, wrap: true, size: 'sm', color: '#10233F' }] },
@@ -691,30 +786,31 @@ export default {
 
 export async function runHour(env, now) {
     await ensure(env);
-    const hour = now.getUTCHours(), today = ymd(now), push = async (u, text) => line(env, 'push', { to: u, messages: [{ type: 'text', text }] });
+    const hour = now.getUTCHours(), today = ymd(now);
+    // รวมข้อความของแต่ละคนในชั่วโมงเดียวกันเป็น push เดียว (นับโควตาแค่ 1 ข้อความ)
+    const box = new Map(), add = (u, text) => { if (!box.has(u)) box.set(u, []); box.get(u).push(text); };
     const lineMembers = async (hh) => { const to = (await membersOf(env, hh)).filter((m) => m.line).map((m) => m.user); if (!to.length && !hh.startsWith('w_')) to.push(hh); return to; };
     // การเตือนที่ตั้งเอง
     const rs = await all(env, `SELECT * FROM reminders WHERE active=1 AND hour=? AND (date=? OR day=?)`, hour, today, now.getUTCDate());
     for (const r of rs) {
       const to = r.user.startsWith('w_') ? await lineMembers(r.hh) : [r.user];
-      for (const u of to) await push(u, '⏰ เตือน: ' + r.text);
+      for (const u of to) add(u, '⏰ เตือน: ' + r.text);
       if (r.date) await run(env, `UPDATE reminders SET active=0 WHERE id=?`, r.id);
     }
-    const SET = `SELECT s.*, s.user hh FROM settings s`;
-    const sets = await all(env, SET);
+    const sets = await all(env, `SELECT s.*, s.user hh FROM settings s`);
     const byHh = Object.fromEntries(sets.map((x) => [x.hh, x]));
     // เตือนจดรายการ
     for (const st of sets) if (st.nudge_on && st.nudge_hour === hour) {
       const [c] = await all(env, `SELECT COUNT(*) n FROM tx WHERE ${M} AND date=?`, st.hh, today);
-      if (!c.n) for (const u of await lineMembers(st.hh)) await push(u, '🌙 วันนี้ยังไม่ได้จดรายรับรายจ่ายเลย ใช้อะไรไปบ้าง พิมพ์มาได้เลย เช่น "ข้าว 55"\n(ปิดหรือเปลี่ยนเวลา พิมพ์ "ตั้งค่า")');
+      if (!c.n) for (const u of await lineMembers(st.hh)) add(u, '🌙 วันนี้ยังไม่ได้จดรายรับรายจ่ายเลย ใช้อะไรไปบ้าง พิมพ์มาได้เลย เช่น "ข้าว 55"');
     }
-    // บิลและหนี้ใกล้ถึงกำหนด
-    const hhs = await all(env, `SELECT DISTINCT user AS hh FROM bills WHERE active=1 UNION SELECT DISTINCT hh FROM debts WHERE active=1`);
+    // บิลและหนี้ใกล้ถึงกำหนด + เตือนถ้าเงินจะติดลบใน 7 วัน
+    const hhs = await all(env, `SELECT DISTINCT user AS hh FROM bills WHERE active=1 UNION SELECT DISTINCT hh FROM debts WHERE active=1 UNION SELECT DISTINCT substr(k,5) FROM kv WHERE k LIKE 'bal:%'`);
     for (const { hh } of hhs) {
       const st = byHh[hh] || { bill_on: 1, bill_hour: 7 };
       if (!st.bill_on || st.bill_hour !== hour) continue;
-      const text = await morning(env, hh);
-      if (text) for (const u of await lineMembers(hh)) await push(u, text);
+      const text = [await morning(env, hh, now), await shortWarn(env, all, M, hh, now)].filter(Boolean).join('\n\n');
+      if (text) for (const u of await lineMembers(hh)) add(u, text);
     }
     // สรุปวิเคราะห์: วันที่ 1 = ทั้งเดือนที่แล้ว, วันอาทิตย์ = 7 วัน
     const d1 = now.getUTCDate() === 1, sun = now.getUTCDay() === 0;
@@ -723,6 +819,8 @@ export async function runHour(env, now) {
       if (!c.n) continue;
       const prevDays = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0)).getUTCDate();
       const text = d1 ? await analyze(env, all, M, st.hh, now, { days: prevDays, end: 1, label: 'เดือนที่แล้ว' }) : await analyze(env, all, M, st.hh, now, { days: 7, label: 'สัปดาห์นี้' });
-      for (const u of await lineMembers(st.hh)) await push(u, text);
+      for (const u of await lineMembers(st.hh)) add(u, text);
     }
+    for (const [u, texts] of box) await line(env, 'push', { to: u, messages: texts.slice(0, 5).map((t) => ({ type: 'text', text: t.slice(0, 4900) })) });
 }
+
