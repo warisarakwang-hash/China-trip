@@ -12,6 +12,7 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS tx_user_date ON tx (user, date)`,
   `CREATE TABLE IF NOT EXISTS bills (id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT, name TEXT, amt REAL, day INTEGER, active INTEGER DEFAULT 1)`,
   `CREATE TABLE IF NOT EXISTS paid (bill INTEGER, ym TEXT, PRIMARY KEY (bill, ym))`,
+  `CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT, exp INTEGER)`,
 ];
 
 const CATS = [
@@ -261,6 +262,21 @@ export async function morning(env, user, now = bkk()) {
 }
 
 // ---------- LINE ----------
+// บอทขอ token อายุสั้น (30 วัน) เองจาก Channel ID + Channel secret แล้วเก็บไว้ใช้ซ้ำ
+let tokenCache = null;
+async function token(env) {
+  if (tokenCache && tokenCache.exp > Date.now() + 864e5) return tokenCache.v;
+  await ensure(env);
+  const [row] = await all(env, `SELECT v, exp FROM kv WHERE k='token'`);
+  if (row && row.exp > Date.now() + 864e5) { tokenCache = row; return row.v; }
+  const r = await fetch('https://api.line.me/v2/oauth/accessToken', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'client_credentials', client_id: env.LINE_CHANNEL_ID, client_secret: env.LINE_CHANNEL_SECRET }) });
+  if (!r.ok) { console.log('token', r.status, await r.text()); return env.LINE_CHANNEL_ACCESS_TOKEN; }
+  const j = await r.json();
+  tokenCache = { v: j.access_token, exp: Date.now() + j.expires_in * 1000 };
+  await run(env, `INSERT OR REPLACE INTO kv (k, v, exp) VALUES ('token', ?, ?)`, tokenCache.v, tokenCache.exp);
+  return tokenCache.v;
+}
 async function verify(secret, body, sig) {
   if (!secret || !sig) return false;
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -273,7 +289,7 @@ async function verify(secret, body, sig) {
 async function line(env, path, payload) {
   const r = await fetch('https://api.line.me/v2/bot/message/' + path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env.LINE_CHANNEL_ACCESS_TOKEN },
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (await token(env)) },
     body: JSON.stringify(payload),
   });
   if (!r.ok) console.log('LINE', path, r.status, await r.text());
@@ -284,7 +300,7 @@ const reply = (env, token, m) => line(env, 'reply', { replyToken: token, message
 const MENU_IMG = 'https://raw.githubusercontent.com/warisarakwang-hash/China-trip/main/linebot/richmenu.png';
 const area = (x, y, w, h, text) => ({ bounds: { x, y, width: w, height: h }, action: { type: 'message', text } });
 async function setupMenu(env) {
-  const H = { Authorization: 'Bearer ' + env.LINE_CHANNEL_ACCESS_TOKEN };
+  const H = { Authorization: 'Bearer ' + (await token(env)) };
   const old = await (await fetch('https://api.line.me/v2/bot/richmenu/list', { headers: H })).json();
   const body = { size: { width: 2500, height: 1686 }, selected: true, name: 'ngern-rao-main', chatBarText: 'เมนู', areas: [
     area(0, 0, 1250, 1027, 'จด'), area(1250, 0, 607, 527, 'วันนี้'), area(1857, 0, 643, 527, 'สรุป'),
