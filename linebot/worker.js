@@ -323,7 +323,7 @@ export async function handle(env, user, text, now = bkk(), name, opt = {}) {
     case 'enough': return await enough(env, all, M, hh, now);
     case 'setbal': {
       await kvSet(env, run, 'bal:' + hh, JSON.stringify({ amt: c.amt, ts: Date.now() }));
-      return `👍 บันทึกเงินที่มีตอนนี้ ${baht(c.amt)}\nต่อจากนี้รายการที่จดจะบวก/ลบจากยอดนี้ให้เอง\n\n` + await enough(env, all, M, hh, now);
+      return `✅ บันทึกเงินที่มีตอนนี้ ${baht(c.amt)}\nต่อจากนี้รายการที่จดจะบวก/ลบจากยอดนี้ให้เอง\n\nพิมพ์ "พอไหม" ดูว่าใช้ได้วันละเท่าไร`;
     }
     case 'budget': {
       await kvSet(env, run, 'daily:' + hh, c.amt);

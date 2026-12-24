@@ -46,6 +46,7 @@ export async function project(env, all, M, hh, now, days = 45) {
   const bills = await all(env, `SELECT * FROM bills WHERE user=? AND active=1`, hh);
   const paid = new Set((await all(env, `SELECT bill, ym FROM paid WHERE bill IN (SELECT id FROM bills WHERE user=?)`, hh)).map((r) => r.bill + '|' + r.ym));
   const debts = await all(env, `SELECT * FROM debts WHERE hh=? AND active=1 AND minpay>0 AND day IS NOT NULL AND bal>0`, hh);
+  const dpaidNow = {}; for (const r of await all(env, `SELECT debt, SUM(amt) s FROM tx WHERE debt IS NOT NULL AND substr(date,1,7)=? AND debt IN (SELECT id FROM debts WHERE hh=?) GROUP BY debt`, ymNow, hh)) dpaidNow[r.debt] = r.s;
   const plans = await all(env, `SELECT * FROM plans WHERE hh=? AND active=1 AND date>=? AND date<=?`, hh, todayS, iso(endT));
   const [inToday] = await all(env, `SELECT COALESCE(SUM(amt),0) s FROM tx WHERE ${M} AND kind='in' AND date=?`, hh, todayS);
   const months = []; for (let i = 0; i < 3; i++) { const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + i, 1)); months.push([d.getUTCFullYear(), d.getUTCMonth()]); }
@@ -78,7 +79,7 @@ export async function project(env, all, M, hh, now, days = 45) {
     for (const [y, m] of months) {
       const k = ymOf(y, m), cur = k === ymNow;
       let need = d.minpay;
-      if (cur) { const [p] = await all(env, `SELECT COALESCE(SUM(amt),0) s FROM tx WHERE debt=? AND substr(date,1,7)=?`, d.id, k); need -= p.s; }
+      if (cur) need -= dpaidNow[d.id] || 0;
       need = Math.min(need, left);
       if (need <= 0) continue;
       let t = due(d.day, y, m, 'd' + d.id + '|' + k), late = false;
