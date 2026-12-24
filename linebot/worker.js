@@ -627,6 +627,23 @@ async function line(env, path, payload) {
     body: JSON.stringify(payload),
   });
   if (!r.ok) console.log('LINE', path, r.status, await r.text());
+  return r.ok;
+}
+// ตอบกลับ ถ้า reply token หมดอายุแล้วให้ส่งแบบ push แทน
+async function replyOrPush(env, tok, user, m) {
+  const msgs = (Array.isArray(m) ? m : [m]).slice(0, 5).map(asMsg);
+  if (await line(env, 'reply', { replyToken: tok, messages: msgs })) return;
+  await line(env, 'push', { to: user, messages: msgs });
+}
+// ย่อรูปก่อนส่งให้ AI (รูปจากกล้องใหญ่มาก อ่านช้าและเปลือง) ถ้าย่อไม่ได้ใช้รูปเดิม
+async function shrink(env, buf) {
+  if (!env.IMAGES || buf.byteLength < 400000) return { buf, mime: null };
+  try {
+    const out = await env.IMAGES.input(new Response(buf).body).transform({ width: 1280, fit: 'scale-down' }).output({ format: 'image/jpeg', quality: 82 });
+    const b = await out.response().arrayBuffer();
+    console.log('img shrink', buf.byteLength, '->', b.byteLength);
+    return b.byteLength < buf.byteLength ? { buf: b, mime: 'image/jpeg' } : { buf, mime: null };
+  } catch (e) { console.log('img shrink failed', e && e.message); return { buf, mime: null }; }
 }
 const asMsg = (m) => typeof m === 'string' ? { type: 'text', text: m.slice(0, 4900) } : m;
 const reply = (env, token, m) => line(env, 'reply', { replyToken: token, messages: (Array.isArray(m) ? m : [m]).slice(0, 5).map(asMsg) });
@@ -644,9 +661,11 @@ export async function handleImage(env, user, msg, now) {
     console.log('img bytes', buf.byteLength, mime);
     if (buf.byteLength > 6e6) return 'รูปใหญ่เกินไป ลองแคปหน้าจอสลิปแล้วส่งใหม่นะ';
   } catch (e) { console.log('img', e && e.message); return 'โหลดรูปไม่สำเร็จ ลองส่งใหม่อีกครั้งนะ'; }
+  const sh = await shrink(env, buf); buf = sh.buf; if (sh.mime) mime = sh.mime;
   let x;
-  try { x = cleanOcr(await readImage(env, buf, mime, todayS), todayS); }
-  catch (e) { console.log('ocr', e && e.message); return 'ตอนนี้อ่านรูปไม่ได้ 🙏 พิมพ์ยอดแทนก่อนนะ เช่น "ข้าว 55"'; }
+  const slow = new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 24000));
+  try { x = cleanOcr(await Promise.race([readImage(env, buf, mime, todayS), slow]), todayS); }
+  catch (e) { console.log('ocr', e && e.message); if (e && e.message === 'timeout') return 'รูปนี้อ่านนานเกินไป 🙏 ลองครอปให้เห็นแค่ส่วนยอดเงินแล้วส่งใหม่ หรือพิมพ์ยอดแทน เช่น "น้ำมัน 300"'; return 'ตอนนี้อ่านรูปไม่ได้ 🙏 พิมพ์ยอดแทนก่อนนะ เช่น "ข้าว 55"'; }
   if (x.type === 'other' || !(x.amount > 0)) return 'อ่านยอดเงินจากรูปนี้ไม่ออก 🙏 ลองส่งรูปที่ชัดขึ้น หรือพิมพ์ยอดแทน เช่น "ข้าว 55"';
   if (x.ref) { const [dup] = await all(env, `SELECT id FROM tx WHERE ${M} AND ref=?`, hh, x.ref); if (dup) return 'สลิปนี้บันทึกไปแล้ว ✅ (เลขอ้างอิงเดียวกัน)'; }
   const name = (x.payee || x.items || (x.type === 'bill' ? 'บิล' : 'รายการจากรูป')).slice(0, 40);
@@ -934,7 +953,7 @@ export default {
         else if (ev.type === 'message' && ev.message.type === 'image') {
           await fetch('https://api.line.me/v2/bot/chat/loading/start', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (await token(env)) }, body: JSON.stringify({ chatId: user, loadingSeconds: 20 }) }).catch(() => {});
           // ตอบ LINE ทันที แล้วค่อยอ่านรูปเบื้องหลัง (ไม่งั้น LINE ตัดการเชื่อมต่อก่อน AI อ่านเสร็จ)
-          const job = (async () => { try { await reply(env, ev.replyToken, await handleImage(env, user, ev.message, bkk())); } catch (e) { console.log('imgjob', e && e.stack); await reply(env, ev.replyToken, 'ขอโทษ อ่านรูปไม่สำเร็จ ลองใหม่อีกครั้งนะ'); } })();
+          const job = (async () => { try { await replyOrPush(env, ev.replyToken, user, await handleImage(env, user, ev.message, bkk())); } catch (e) { console.log('imgjob', e && e.stack); await replyOrPush(env, ev.replyToken, user, 'ขอโทษ อ่านรูปไม่สำเร็จ ลองใหม่อีกครั้งนะ'); } })();
           if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
         }
         else if (ev.type === 'postback' && /^(edit|flip|cat|billpaid|billdel)=/.test(ev.postback.data)) await reply(env, ev.replyToken, await editPostback(env, user, ev.postback.data, bkk()));

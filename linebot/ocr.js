@@ -2,10 +2,10 @@ import { Buffer } from 'node:buffer';
 // อ่านรูปสลิป / ใบเสร็จ / บิล ด้วย Workers AI แล้วคืนข้อมูลที่อ่านได้ (ไม่เก็บรูป)
 const MODELS = ['@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/google/gemma-3-12b-it'];
 const PROMPT = `You read Thai payment documents. Look at the image and reply with ONLY one JSON object, no other text:
-{"type":"slip|receipt|bill|other","amount":number,"date":"YYYY-MM-DD or null","time":"HH:MM or null","payee":"who received the money or shop name, short","items":"what was bought, short Thai, or null","due":"YYYY-MM-DD or null","ref":"transaction reference number or null","incoming":true|false,"category":"one of: กิน, เดินทาง, บ้าน, สัตว์เลี้ยง, สุขภาพ, บันเทิง, ช้อปปิ้ง, หนี้/ผ่อน, อื่นๆ"}
+{"type":"slip|receipt|bill|other","amount":number,"date":"YYYY-MM-DD or null","time":"HH:MM or null","payee":"who received the money or shop name, short","items":"what was bought, short Thai, or null","due":"YYYY-MM-DD or null","ref":"transaction reference number or null","incoming":true|false,"category":"one of: กิน, เดินทาง (fuel/transport), บ้าน, สัตว์เลี้ยง, สุขภาพ, บันเทิง, ช้อปปิ้ง, หนี้/ผ่อน, อื่นๆ"}
 Rules:
 - slip = bank/e-wallet transfer or payment confirmation. receipt = shop receipt or e-receipt. bill = an invoice or utility/phone/credit card bill that still has to be paid (has a due date).
-- amount = the total paid (or total due for a bill), a plain number without commas.
+- amount = the total paid (or total due for a bill), a plain number without commas. On fuel/shop receipts use the net total (ยอดเงินสุทธิ / รวม / TOTAL), not points or liters.
 - Thai dates use Buddhist years (2569 or 69 = 2026). Convert to Christian year. Thai months: ม.ค.=01 ก.พ.=02 มี.ค.=03 เม.ย.=04 พ.ค.=05 มิ.ย.=06 ก.ค.=07 ส.ค.=08 ก.ย.=09 ต.ค.=10 พ.ย.=11 ธ.ค.=12.
 - incoming = true only if the slip clearly shows money received by the person who sent the photo.
 - Never include account numbers or ID numbers anywhere.
