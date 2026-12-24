@@ -610,7 +610,16 @@ export async function morning(env, hh, now = bkk()) {
   const due = await dueSoon(env, hh, now);
   if (!due.length) return null;
   const total = due.reduce((a, b) => a + b.amt, 0);
-  return ['☀️ อรุณสวัสดิ์ ต้องจ่ายเร็ว ๆ นี้', ...due.map((b) => `• ${b.name} ${baht(b.amt)} · ${whenText(b.left)}`), `รวม ${baht(total)}`, '', 'จ่ายแล้วพิมพ์ "จ่าย ชื่อรายการ"'].join('\n');
+  // แสดงละเอียดแค่ไม่กี่รายการ ที่เหลือสรุปเป็นกลุ่มตามวัน ข้อความจะได้ไม่ยาวเกิน
+  const sorted = [...due].sort((a, b) => a.left - b.left || b.amt - a.amt);
+  const shown = sorted.slice(0, 6), rest = sorted.slice(6);
+  const groups = {}; for (const b of rest) { const k = whenText(b.left); groups[k] = groups[k] || { n: 0, amt: 0 }; groups[k].n++; groups[k].amt += b.amt; }
+  const L = ['☀️ อรุณสวัสดิ์ ต้องจ่ายเร็ว ๆ นี้', ...shown.map((b) => `• ${b.name} ${baht(b.amt)} · ${whenText(b.left)}`)];
+  for (const [k, g] of Object.entries(groups)) L.push(`• และอีก ${g.n} รายการ ${k} รวม ${baht(g.amt)}`);
+  L.push(`รวมทั้งหมด ${baht(total)}`, '', 'ดูครบพิมพ์ "บิล" หรือ "หนี้" · จ่ายแล้วพิมพ์ "จ่าย ชื่อรายการ"');
+  const [bk] = await all(env, `SELECT v FROM kv WHERE k=?`, 'bal:' + hh);
+  if (bk) { const days = Math.floor((Date.now() - JSON.parse(bk.v).ts) / 864e5); if (days >= 2) L.push(`ℹ️ ยอดเงินที่มีอัปเดตล่าสุด ${days} วันก่อน พิมพ์ "เงินตอนนี้ …" ให้คาดการณ์แม่นขึ้น`); }
+  return L.join('\n');
 }
 
 // ---------- LINE ----------
