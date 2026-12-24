@@ -5,6 +5,7 @@
 
 import { APP_HTML, JOIN_HTML } from './app.js';
 import { readImage, clean as cleanOcr } from './ocr.js';
+import { understand } from './ai.js';
 import { FORECAST_SQL, enough, shortWarn, kvSet, kvGet, parseDay } from './forecast.js';
 import { SETTINGS_SQL, getSettings, settingsCard, welcomeCard, analyze } from './settings.js';
 
@@ -178,6 +179,7 @@ const HELP = [
   '• ลบรายการล่าสุด: ลบ',
   '• 10 รายการล่าสุด: รายการ',
   '• ส่งรูปสลิป/ใบเสร็จ/บิล 📷 บอทอ่านและบันทึกให้ (กดแก้ได้)',
+  '• พิมพ์แบบพูดธรรมดาก็ได้ เช่น "เมื่อเช้าโอนให้พี่ไบร์ทไปครึ่งนึง" 🤖',
   '',
   'เงินพอไหม 💰',
   '• บอกเงินที่มี: เงินตอนนี้ 3500',
@@ -308,7 +310,7 @@ export async function billStatus(env, user, now = bkk()) {
 const whenText = (left) => left === 0 ? 'วันนี้' : left === 1 ? 'พรุ่งนี้' : left > 0 ? `อีก ${left} วัน` : `เลยมา ${-left} วัน`;
 
 // ---------- commands ----------
-export async function handle(env, user, text, now = bkk(), name) {
+export async function handle(env, user, text, now = bkk(), name, opt = {}) {
   const me = await member(env, user, name), hh = me.hh;
   const c = parse(text);
   const date = ymd(now);
@@ -423,6 +425,22 @@ export async function handle(env, user, text, now = bkk(), name) {
         const a = JSON.parse(li);
         const [t] = a.exp > Date.now() ? await all(env, `SELECT * FROM tx WHERE id=? AND ${M}`, a.id, hh) : [];
         if (t) { await run(env, `UPDATE tx SET note=?, cat=? WHERE id=?`, v, t.kind === 'in' ? t.cat : guessCat(v) === 'อื่นๆ' ? t.cat : guessCat(v), t.id); const [u] = await all(env, `SELECT * FROM tx WHERE id=?`, t.id); return txCard(u, null, { title: '✏️ ตั้งชื่อรายการจากรูปแล้ว', edit: true }); }
+      }
+      if (!opt.noAI) {
+        const bl = await all(env, `SELECT name, amt, day FROM bills WHERE user=? AND active=1`, hh);
+        const dl = await all(env, `SELECT name, bal, minpay FROM debts WHERE hh=? AND active=1 AND bal>0`, hh);
+        const r = await understand(env, all, run, hh, text, { date, bills: bl.slice(0, 40).map((b) => `${b.name} ${b.amt} (day ${b.day})`).join('; '), debts: dl.slice(0, 40).map((d) => `${d.name} ${d.bal}${d.minpay ? ' min ' + d.minpay : ''}`).join('; ') });
+        if (r && r.cmd) {
+          const c2 = parse(r.cmd);
+          const blocked = ['unknown', 'error', 'undo', 'wipe', 'wipeask', 'relink', 'delbill', 'deldebt', 'delrem', 'delplan', 'delincome'];
+          if (!blocked.includes(c2.cmd)) {
+            const out = await handle(env, user, r.cmd, now, name, { noAI: true });
+            const note = `🤖 เข้าใจว่า "${r.cmd}"` + (r.reply ? '\n' + r.reply : '') + '\nถ้าไม่ใช่ กดลบหรือพิมพ์ใหม่ได้';
+            if (out && typeof out === 'object' && !Array.isArray(out) && (out.app || out.invite || out.privacy)) return out;
+            return typeof out === 'string' ? note + '\n\n' + out : [note, ...(Array.isArray(out) ? out : [out])];
+          }
+        }
+        if (r && r.reply) return r.reply;
       }
       return 'ไม่เข้าใจข้อความนี้ 🙏 ลองพิมพ์ เช่น "ข้าว 55" หรือพิมพ์ "ช่วย" เพื่อดูวิธีใช้';
     }
@@ -815,7 +833,7 @@ const PRIVACY_HTML = `<!doctype html><html lang="th"><head><meta charset="utf-8"
 <style>body{font-family:-apple-system,system-ui,sans-serif;max-width:680px;margin:0 auto;padding:24px 20px 60px;color:#10233F;line-height:1.7}h1{font-size:24px}h2{font-size:18px;margin-top:28px}li{margin:4px 0}.s{color:#6B7A90;font-size:14px}</style></head><body>
 <h1>นโยบายความเป็นส่วนตัว Ngern Rao</h1><p class="s">ปรับปรุงล่าสุด 23 ธันวาคม 2569 (เพิ่มการอ่านรูป) · ผู้ให้บริการ: วริศรา (ผู้พัฒนา Ngern Rao)</p>
 <h2>เราเก็บอะไร</h2><ul><li>รหัสผู้ใช้ LINE และชื่อที่แสดงใน LINE (เพื่อรู้ว่าข้อความมาจากใคร)</li><li>สิ่งที่คุณพิมพ์ให้บอทบันทึก: รายรับรายจ่าย บิล หนี้ รายรับประจำ เงินที่มีตอนนี้ แผนจ่าย การเตือน และการตั้งค่า</li><li>ข้อมูลที่อ่านได้จากรูปสลิป ใบเสร็จ หรือบิลที่คุณส่งมา: ยอดเงิน วันที่ เวลา ชื่อร้านหรือผู้รับ และเลขอ้างอิงรายการ (ใช้กันบันทึกซ้ำ)</li><li>ชื่อที่สมาชิกในบ้านใส่ตอนเข้าร่วมผ่านลิงก์ชวน</li></ul>
-<h2>เราไม่เก็บ</h2><ul><li>รหัสผ่าน เลขบัญชี หรือข้อมูลเข้าแอปธนาคาร</li><li>ตัวรูปภาพ: รูปที่ส่งมาถูกส่งให้ระบบ AI ของ Cloudflare (Workers AI) อ่านตัวเลข แล้วไม่เก็บรูปไว้</li><li>เลขบัญชีที่อยู่ในสลิป และอีเมลของคุณ</li><li>เบอร์โทรหรือเลขบัตรประชาชน</li></ul>
+<h2>เราไม่เก็บ</h2><ul><li>รหัสผ่าน เลขบัญชี หรือข้อมูลเข้าแอปธนาคาร</li><li>ตัวรูปภาพ: รูปที่ส่งมาถูกส่งให้ระบบ AI ของ Cloudflare (Workers AI) อ่านตัวเลข แล้วไม่เก็บรูปไว้ ข้อความที่บอทไม่เข้าใจจะถูกส่งให้ AI เดียวกันช่วยแปล พร้อมชื่อบิลและหนี้ของคุณ เพื่อให้แปลได้ถูก</li><li>เลขบัญชีที่อยู่ในสลิป และอีเมลของคุณ</li><li>เบอร์โทรหรือเลขบัตรประชาชน</li></ul>
 <h2>ใช้ข้อมูลทำอะไร</h2><p>เพื่อแสดงสรุป คำนวณว่าเงินพอไหม ส่งการเตือนที่คุณตั้ง และวิเคราะห์การใช้เงินให้คุณเท่านั้น เราไม่ขาย ไม่แชร์ให้บุคคลอื่น และไม่ใช้ยิงโฆษณาหรือเสนอสินเชื่อ</p>
 <h2>ใครเห็นข้อมูล</h2><p>คุณและคนที่คุณชวนเข้าบ้านเดียวกันเท่านั้น ลิงก์แอปมีรหัสเฉพาะตัว ถ้าคิดว่าลิงก์หลุด พิมพ์ "รีเซ็ตลิงก์" ในแชทเพื่อเปลี่ยนใหม่</p>
 <h2>เก็บที่ไหน</h2><p>ฐานข้อมูล Cloudflare D1 ผ่านการเชื่อมต่อแบบเข้ารหัส (HTTPS) ข้อความรับส่งผ่านระบบของ LINE</p>
