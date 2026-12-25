@@ -43,7 +43,7 @@ input,select{min-height:44px;border-radius:10px;border:1px solid var(--line);bac
   <h1>เงินเรา · กวาง & เป้</h1>
   <p>ปลดหนี้ เตือนวันจ่าย เก็บเงินเที่ยว ปรับแผนเองเมื่อรายได้ไม่ถึงเป้า</p>
   <nav class="tabs" id="tabs">
-    <a href="#home">ภาพรวม</a><a href="#plan">รายวัน</a><a href="#spend">ใช้จ่าย</a><a href="#income">รายได้เป้</a><a href="#debts">หนี้</a><a href="#bills">บิลประจำ</a><a href="#goals">เก็บเงิน</a><a href="#settings">ตั้งค่า</a>
+    <a href="#dash">แดชบอร์ด</a><a href="#home">ภาพรวม</a><a href="#plan">รายวัน</a><a href="#spend">ใช้จ่าย</a><a href="#income">รายได้เป้</a><a href="#debts">หนี้</a><a href="#bills">บิลประจำ</a><a href="#goals">เก็บเงิน</a><a href="#settings">ตั้งค่า</a>
   </nav>
 </header>
 <style>
@@ -95,6 +95,18 @@ h2{font-size:22px;margin:28px 0 10px;line-height:1.2}
 .ph{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.ph .r{margin-left:auto}
 .pi{display:grid;grid-template-columns:minmax(0,1fr) auto 9.5em;gap:8px;align-items:center;padding:6px 0 0;font-size:15px}
 .pi input{min-height:36px;font-size:14px;padding:0 6px}
+</style>
+<style>
+.dhead{display:flex;align-items:center;justify-content:center;gap:14px;margin:0 0 12px}.dhead b{font-size:20px;min-width:110px;text-align:center}.dhead button{width:40px;height:40px;border-radius:12px;font-size:22px}
+.dtiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}
+.dt{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px}.dt .l{color:var(--mute);font-size:13px}.dt .v{font-size:24px;font-weight:700;margin:2px 0}
+.dcard{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:12px}.dcard h3{margin:0 0 10px;font-size:18px}
+.dbar{display:grid;grid-template-columns:8.5em minmax(0,1fr) 5.5em;gap:8px;align-items:center;margin:7px 0;font-size:14px}.dbar .t{height:12px;background:var(--line);border-radius:6px;overflow:hidden}.dbar .t i{display:block;height:100%;background:var(--gold);border-radius:6px}.dbar .a{text-align:right}
+.dcard svg text{font-size:10px;fill:var(--mute)}
+.dbig{font-size:30px;font-weight:700}
+.ddebt{padding:9px 0;border-top:1px solid var(--line)}.ddebt .r{display:flex;justify-content:space-between;gap:8px;font-size:15px}.prog{height:8px;background:var(--line);border-radius:5px;margin-top:6px;overflow:hidden}.prog i{display:block;height:100%}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.dday{font-weight:700;margin:10px 0 0;font-size:15px}
 </style>
 <main class="page">
   <div class="status" id="status">กำลังโหลดข้อมูล…</div>
@@ -430,6 +442,55 @@ function paeCard(){const mks=[...new Set([...Object.keys(S.income||{}),...Object
   row('ภาษีโดยประมาณ · หักตามจริง',B(tAct),'',`หักค่าคอม ค่าน้ำมัน ค่ารถ · ต้องมีหลักฐานครบ`)+
   `<p class="sub">เงินได้จากการขับรถรับส่งผู้โดยสารเป็นเงินได้ 40(8) ยื่น ภ.ง.ด.90 ภายใน 31 มี.ค. ของปีถัดไป (ยื่นออนไลน์มักได้ถึงต้นเม.ย.) ถ้าโสดและมีเงินได้เกิน 60,000/ปี ต้องยื่นแม้ไม่ต้องเสียภาษี · ตอนนี้แบบที่ประหยัดกว่าคือ <b>${t60<=tAct?'หักเหมา 60%':'หักตามจริง'}</b> (${B(best)}) · ตัวเลขนี้เป็นการประมาณ ยังไม่รวมลดหย่อนอื่น เช่น ประกันสังคม ประกันชีวิต</p>`;
   return h}
+let dashMonth=null;
+V.dash=()=>{
+  const mk=dashMonth||mkey(today),[yy,mm]=mk.split('-').map(Number),ref=new Date(yy,mm-1,1),isNow=mk===mkey(today);
+  const nD=new Date(yy,mm,0).getDate(),lastDay=isNow?today.getDate():nD;
+  const sp=((S.spend||{})[mk]||[]),inc=S.income[mk]||{};
+  const spT=sp.reduce((a,x)=>a+(+x.amt||0),0),incT=Object.values(inc).reduce((a,v)=>a+(+v||0),0);
+  const m0=mk+'-01',m1=mk+'-'+pad(nD),pays=S.pays.filter(p=>p.date>=m0&&p.date<=m1),payT=pays.reduce((a,p)=>a+(+p.amt||0),0);
+  const prev=mkey(new Date(yy,mm-2,1)),next=mkey(new Date(yy,mm,1));
+  const chk=(S.checks||[]).slice(-1)[0];
+  const tile=(l,v,s,c)=>`<div class="dt"><div class="l">${l}</div><div class="v num ${c||''}">${v}</div>${s?`<div class="sub">${s}</div>`:''}</div>`;
+  let h=`<div class="dhead"><button data-dm="${prev}" aria-label="เดือนก่อน">‹</button><b>${mname(ref)}</b><button data-dm="${next}" aria-label="เดือนถัดไป" ${isNow?'disabled':''}>›</button></div>
+  <div class="dtiles">`+
+   (isNow&&chk?tile('เงินตอนนี้',B(chk.total),'เช็กล่าสุด '+esc(String(chk.at).slice(5).replace('-','/'))):'')+
+   tile('ใช้จ่ายเดือนนี้',B(spT),lastDay?'เฉลี่ย '+B(spT/lastDay)+'/วัน':'','neg')+
+   tile('รายได้เป้',B(incT),Object.keys(inc).length?'วิ่ง '+Object.values(inc).filter(v=>+v>0).length+' วัน':'','pos')+
+   tile('จ่ายหนี้เดือนนี้',B(payT),pays.length+' ครั้ง')+`</div>`;
+  // category bars
+  const byCat=CATS.map(([k,l,ic])=>[l,ic,sp.filter(x=>(x.cat||'other')===k).reduce((a,x)=>a+(+x.amt||0),0)]).filter(x=>x[2]>0).sort((a,b)=>b[2]-a[2]);
+  const mx=Math.max(1,...byCat.map(x=>x[2]));
+  const who=['กวาง','เป้'].map(w=>[w,sp.filter(x=>x.who===w).reduce((a,x)=>a+(+x.amt||0),0)]);
+  h+=`<div class="dcard"><h3>ใช้จ่ายแยกหมวด</h3>`+(byCat.length?byCat.map(([l,ic,a])=>`<div class="dbar"><span class="n">${ic} ${l}</span><span class="t"><i style="width:${a/mx*100}%"></i></span><span class="a num">${B(a)}</span></div>`).join('')+
+   `<div class="sub" style="margin-top:8px">${who.map(([w,a])=>`${w} <b class="num">${B(a)}</b>`).join(' · ')}</div>`:'<p class="sub">ยังไม่มีรายจ่ายเดือนนี้</p>')+`</div>`;
+  // daily chart
+  const W=340,H=150,pl=4,pr=4,pt=10,pb=18,cw=(W-pl-pr)/nD;
+  const dsp=[],din=[];for(let d=1;d<=nD;d++){const dd=pad(d);dsp.push(sp.filter(x=>x.d===dd||x.d===String(d)).reduce((a,x)=>a+(+x.amt||0),0));din.push(+inc[dd]||0)}
+  const ymax=Math.max(1000,...dsp,...din),Y=v=>pt+(H-pt-pb)*(1-v/ymax);
+  let svg=`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="กราฟรายจ่ายและรายได้รายวัน">`;
+  for(let d=0;d<nD;d++){const x=pl+d*cw;if(dsp[d])svg+=`<rect x="${x+cw*.18}" y="${Y(dsp[d])}" width="${cw*.64}" height="${H-pb-Y(dsp[d])}" rx="1.5" fill="var(--warn)" opacity=".75"><title>${d+1} ${TH_M[mm-1]} ใช้ ${B(dsp[d])}</title></rect>`}
+  const pts=din.map((v,d)=>v?`${pl+d*cw+cw/2},${Y(v)}`:null).filter(Boolean);
+  if(pts.length)svg+=`<polyline points="${pts.join(' ')}" fill="none" stroke="var(--ok)" stroke-width="2"/>`+din.map((v,d)=>v?`<circle cx="${pl+d*cw+cw/2}" cy="${Y(v)}" r="2.6" fill="var(--ok)"><title>${d+1} ${TH_M[mm-1]} เป้ได้ ${B(v)}</title></circle>`:'').join('');
+  for(const d of[1,8,15,22,29])if(d<=nD)svg+=`<text x="${pl+(d-1)*cw+cw/2}" y="${H-4}" text-anchor="middle">${d}</text>`;
+  svg+=`<line x1="0" x2="${W}" y1="${H-pb}" y2="${H-pb}" stroke="var(--line)"/></svg>`;
+  h+=`<div class="dcard"><h3>รายวัน</h3>${svg}<div class="sub"><span style="color:var(--warn)">■</span> รายจ่าย &nbsp; <span style="color:var(--ok)">●</span> รายได้เป้</div></div>`;
+  // debts
+  const open=S.debts.filter(d=>+d.bal>0),rem=open.reduce((a,d)=>a+(+d.bal||0),0),orig=S.debts.reduce((a,d)=>a+(+d.start||+d.bal||0),0);
+  const tc={1:'var(--warn)',2:'var(--gold)',3:'var(--ok)'};
+  const top=[...open].sort((a,b)=>(a.order||0)-(b.order||0)).slice(0,8);
+  h+=`<div class="dcard"><h3>หนี้ <span class="sub">· ปิดแล้ว ${S.debts.length-open.length} จาก ${S.debts.length} ก้อน</span></h3>
+   <div class="dbig num">${B(rem)}</div><div class="bar debt"><i style="width:${orig?Math.min(100,(1-rem/orig)*100):0}%"></i></div><div class="sub">จ่ายไปแล้ว ${orig?Math.round((1-rem/orig)*100):0}% ของยอดตั้งต้น ${B(orig)}</div>`+
+   top.map(d=>{const st=+d.start||+d.bal,pc=st?Math.max(0,Math.min(100,(1-d.bal/st)*100)):0;return `<div class="ddebt"><div class="r"><span>${d.tier?`<i class="dot" style="background:${tc[d.tier]}"></i>`:''}${esc(d.name.replace('⚠️ ',''))}${d.due?` <span class="sub">· ${dshort(parseD(d.due))}</span>`:''}</span><b class="num">${B(d.bal)}</b></div><div class="prog"><i style="width:${pc}%;background:${tc[d.tier]||'var(--ok)'}"></i></div></div>`}).join('')+
+   `<a class="sub" href="#debts">ดูทั้งหมดและลำดับคืนหนี้ ›</a></div>`;
+  // next 7 days
+  if(isNow){const sim=simulate(new Date(today.getFullYear(),today.getMonth(),today.getDate()+7));
+    const rows=sim?sim.days.filter(r=>r.d>today):[];
+    const dly=S.debts.filter(d=>+d.daily>0&&+d.bal>0).map(d=>({d,rem:+d.bal-(S.pays.some(p=>p.debt===d.id&&p.date===ymd(today))?0:Math.min(+d.daily,+d.bal))-(S.cfg.oneoff||[]).filter(o=>!o.done&&+o.amt>0&&o.name.includes(d.name)).reduce((a,o)=>a+(+o.amt),0)}));
+    const list=rows.map(r=>{const xs=r.items.filter(x=>x.kind!=='salary'&&x.kind!=='due'&&+x.amt>0);for(const x of r.items)if(x.kind==='due'&&!S.debts.some(d=>d.id===x.id&&+d.daily>0))xs.push(x);for(const o of dly)if(o.rem>0){const a=Math.min(+o.d.daily,o.rem);o.rem-=a;xs.push({name:o.d.name+' (รายวัน)',amt:a})}return{d:r.d,xs}}).filter(r=>r.xs.length);
+    const od=S.debts.filter(d=>d.due&&+d.bal>0&&!(+d.daily>0)&&parseD(d.due)<=today);
+    h+=`<div class="dcard"><h3>7 วันข้างหน้าต้องจ่าย</h3>`+(od.length?`<div class="dday" style="color:var(--warn)">ค้างอยู่ / ถึงกำหนดแล้ว</div>`+od.map(d=>`<div class="row" style="padding:6px 0"><span>${esc(d.name.replace('⚠️ ',''))} <span class="sub">· ${dshort(parseD(d.due))}</span></span><span class="r num">${B(d.bal)}</span></div>`).join(''):'')+(list.length?list.map(r=>`<div class="dday">${dshort(r.d)} · <span class="num">${B(r.xs.reduce((a,x)=>a+x.amt,0))}</span></div>`+r.xs.map(x=>`<div class="row" style="padding:6px 0"><span>${esc(String(x.name).replace('⚠️ ','').replace(/\s*\(.{25,}\)/,''))}</span><span class="r num">${B(x.amt)}</span></div>`).join('')).join(''):'<p class="sub">ไม่มีรายการ</p>')+`</div>`}
+  return h};
 const debtSummary=()=>{
   const T=ymd(today),Y=ymd(new Date(today.getFullYear(),today.getMonth(),today.getDate()-1)),m0=ymd(new Date(today.getFullYear(),today.getMonth(),1));
   const sum=f=>S.pays.filter(f).reduce((a,p)=>a+(+p.amt||0),0);
@@ -479,7 +540,7 @@ function form(kind){
    <button class="pri" type="submit">${it?'บันทึก':'เพิ่ม'}</button>${it?`<button type="button" data-cancel>ยกเลิก</button><button type="button" data-delete="${kind}:${it.id}">ลบ</button>`:''}</form>`;
 }
 
-function route(){const h=(location.hash||'#home').slice(1);const r=V[h]?h:'home';
+function route(){const h=(location.hash||'#dash').slice(1);const r=V[h]?h:'dash';
   document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+r));
   const y=scrollY;$('#view').innerHTML=V[r]();scrollTo(0,y)}
 const col={debt:'debts',bill:'bills',goal:'goals'};
@@ -500,6 +561,7 @@ document.addEventListener('click',async e=>{
   if(d.who){spWho=d.who;return route()}
   if(d.cat){spCat=d.cat;return route()}
   if(d.spm){spMonth=d.spm;return route()}
+  if(d.dm){dashMonth=d.dm;return route()}
   if(d.spimg)return showImg(d.spimg);
   if(d.spimgx){spImg=null;return route()}
   if(d.spatt){spAtt=d.spatt;$('#spf2').click();return}
