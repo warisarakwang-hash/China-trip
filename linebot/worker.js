@@ -86,6 +86,8 @@ function parse1(t) {
   if (/^(รีเซ็ตลิงก์|รีเซ็ตลิงค์|เปลี่ยนลิงก์)$/.test(low)) return { cmd: 'relink' };
   if (/^(นโยบาย|ความเป็นส่วนตัว|privacy|ข้อมูลของฉัน)$/.test(low)) return { cmd: 'privacy' };
   if (/^(แอป|แอพ|แดชบอร์ด|dashboard|app)$/.test(low)) return { cmd: 'app' };
+  if (/^(ปิด|หยุด)(การ)?เตือน(ทั้งหมด)?$/.test(low)) return { cmd: 'mute', on: 0 };
+  if (/^เปิด(การ)?เตือน(ทั้งหมด)?$/.test(low)) return { cmd: 'mute', on: 1 };
   if (/^(เริ่ม|เริ่มต้น|start|สวัสดี|หวัดดี)$/.test(low)) return { cmd: 'welcome' };
   if (/^ตั้งค่าเสร็จแล้ว$/.test(low)) return { cmd: 'setdone' };
   if (/^(วิเคราะห์|วิเคราะห์การใช้เงิน|สรุปสัปดาห์|วิเคราะห์\s*สัปดาห์)$/.test(low)) return { cmd: 'analyze', days: 7 };
@@ -320,6 +322,12 @@ export async function handle(env, user, text, now = bkk(), name, opt = {}) {
     case 'help': return HELP;
     case 'welcome': return [welcomeCard(me.name)];
     case 'app': return { app: true };
+    case 'mute': {
+      await getSettings(env, all, run, hh);
+      await run(env, `UPDATE settings SET bill_on=?, nudge_on=?, report_on=? WHERE user=?`, c.on, c.on, c.on, hh);
+      if (!c.on) await run(env, `UPDATE reminders SET active=0 WHERE hh=?`, hh);
+      return c.on ? '🔔 เปิดเตือนบิล/หนี้ เตือนจด และสรุปรายสัปดาห์แล้ว (ปรับเวลาได้ที่ "ตั้งค่า")' : '🔕 ปิดการเตือนทั้งหมดแล้ว บอทจะไม่ทักเอง แต่ยังพิมพ์ถามหรือจดได้ตามปกติ\nจะเปิดใหม่พิมพ์ "เปิดเตือน"';
+    }
     case 'enough': return await enough(env, all, M, hh, now);
     case 'setbal': {
       await kvSet(env, run, 'bal:' + hh, JSON.stringify({ amt: c.amt, ts: Date.now() }));
