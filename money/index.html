@@ -430,9 +430,27 @@ function paeCard(){const mks=[...new Set([...Object.keys(S.income||{}),...Object
   row('ภาษีโดยประมาณ · หักตามจริง',B(tAct),'',`หักค่าคอม ค่าน้ำมัน ค่ารถ · ต้องมีหลักฐานครบ`)+
   `<p class="sub">เงินได้จากการขับรถรับส่งผู้โดยสารเป็นเงินได้ 40(8) ยื่น ภ.ง.ด.90 ภายใน 31 มี.ค. ของปีถัดไป (ยื่นออนไลน์มักได้ถึงต้นเม.ย.) ถ้าโสดและมีเงินได้เกิน 60,000/ปี ต้องยื่นแม้ไม่ต้องเสียภาษี · ตอนนี้แบบที่ประหยัดกว่าคือ <b>${t60<=tAct?'หักเหมา 60%':'หักตามจริง'}</b> (${B(best)}) · ตัวเลขนี้เป็นการประมาณ ยังไม่รวมลดหย่อนอื่น เช่น ประกันสังคม ประกันชีวิต</p>`;
   return h}
+const debtSummary=()=>{
+  const T=ymd(today),Y=ymd(new Date(today.getFullYear(),today.getMonth(),today.getDate()-1)),m0=ymd(new Date(today.getFullYear(),today.getMonth(),1));
+  const sum=f=>S.pays.filter(f).reduce((a,p)=>a+(+p.amt||0),0);
+  const pT=sum(p=>p.date===T),pY=sum(p=>p.date===Y),pM=sum(p=>p.date>=m0&&p.date<=T);
+  const open=S.debts.filter(d=>+d.bal>0),done=S.debts.filter(d=>+d.bal<=0);
+  const rem=open.reduce((a,d)=>a+(+d.bal||0),0);
+  const closedT=done.filter(d=>S.pays.some(p=>p.debt===d.id&&p.date===T));
+  const card=(lab,v,s)=>`<div class="big" style="flex:1;min-width:140px"><div class="lab">${lab}</div><div class="val num" style="font-size:1.4em">${v}</div>${s?`<div class="sub">${s}</div>`:''}</div>`;
+  let h=`<h2 style="margin-top:0">สรุปหนี้</h2><div style="display:flex;gap:10px;flex-wrap:wrap">`+
+   card('วันนี้หนี้ลดลง',B(pT),closedT.length?`ปิดได้ ${closedT.length} ก้อน 🎉`:(pY?`เมื่อวาน ${B(pY)}`:''))+
+   card('เดือนนี้จ่ายหนี้แล้ว',B(pM),'')+
+   card('หนี้คงเหลือ',B(rem),`ปิดแล้ว ${done.length} ก้อน · เหลือ ${open.length} ก้อน`)+`</div>`;
+  const G=[[1,'🔴 ต้องจ่ายตามวัน ห้ามเลื่อน','มีเส้นตาย ส่วนลด หรือคนรอ'],[2,'🟠 มีดอกเบี้ย/ค่าปรับ ปิดเร็วยิ่งประหยัด','เรียงตามที่ควรโปะก่อน'],[3,'🟢 เลื่อนได้ ไม่มีดอก ไว้หลังสุด','หนี้คนในบ้าน จ่ายเมื่อสะดวก']];
+  const tiered=open.filter(d=>d.tier);
+  if(tiered.length){h+=G.map(([t,title,sub])=>{const xs=open.filter(d=>+d.tier===t).sort((a,b)=>(a.order||0)-(b.order||0));if(!xs.length)return'';
+    return `<h2>${title} <span class="sub">· ${sub} · รวม <span class="num">${B(xs.reduce((a,d)=>a+(+d.bal||0),0))}</span></span></h2>`+xs.map(d=>`<div class="row"><span><b>${esc(d.name.replace('⚠️ ',''))}</b>${d.why||d.due?`<div class="sub">${d.due?'ภายใน '+dshort(parseD(d.due))+(d.why?' · ':''):''}${esc(d.why||'')}</div>`:''}</span><span class="r num">${B(d.bal)}</span></div>`).join('')}).join('');
+    const un=open.filter(d=>!d.tier);if(un.length)h+=`<h2>ยังไม่ได้จัดกลุ่ม</h2>`+un.map(d=>`<div class="row"><span>${esc(d.name)}</span><span class="r num">${B(d.bal)}</span></div>`).join('')}
+  return h+'<hr style="margin:18px 0;border:0;border-top:1px solid #e5e5e5">'};
 V.debts=()=>{
   const po=payoff();const ds=[...S.debts].sort((a,b)=>a.order-b.order);
-  return `<h2 style="margin-top:0">ลำดับคืนหนี้</h2><p class="sub">เงินเหลือแต่ละเดือนจะไล่จ่ายจากบนลงล่าง กด ▲▼ เพื่อสลับลำดับ หนี้ที่มีดอกเบี้ยควรอยู่บนสุด</p>`+
+  return debtSummary()+`<h2>ลำดับคืนหนี้</h2><p class="sub">เงินเหลือแต่ละเดือนจะไล่จ่ายจากบนลงล่าง กด ▲▼ เพื่อสลับลำดับ หนี้ที่มีดอกเบี้ยควรอยู่บนสุด</p>`+
   ds.map((d,i)=>{const p=po.find(x=>x.id===d.id);return `<div class="row"><span><b>${i+1}. ${esc(d.name)}</b><div class="sub">${d.bal<=0?'ปิดแล้ว ✅':p&&p.done?'ปิดได้ประมาณ '+mname(p.done):'ยังไม่ถึงคิว'}${d.day?' · จ่ายทุกวันที่ '+d.day:''}${+d.daily>0?' · ผ่อนวันละ '+B(d.daily):''}${d.due?' · คืนภายใน '+esc(d.due):''}${d.note?' · '+esc(d.note):''}</div></span><span class="r num">${B(d.bal)}</span>
    <span style="display:flex;gap:6px;flex-wrap:wrap"><button data-up="${d.id}" aria-label="เลื่อนขึ้น">▲</button><button data-dn="${d.id}" aria-label="เลื่อนลง">▼</button><input style="width:110px" type="number" inputmode="decimal" step="any" placeholder="บาท" id="p_${esc(d.id)}"><button class="pri" data-pay="${d.id}">จ่าย</button><button data-ed="debt:${d.id}">แก้</button></span></div>`}).join('')+
   form('debt')+history();
